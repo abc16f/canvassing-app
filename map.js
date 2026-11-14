@@ -19,6 +19,7 @@ legend.onAdd = () => {
     <div><span class="shp" style="width:11px;height:11px;border-radius:50%;background:#9FE1CB"></span>Visited or contacted before Nov 2026 (exact date unknown)</div>
     <h4>Route</h4>
     <div><span class="shp" style="width:11px;height:11px;border-radius:50%;background:#888780;border:none;box-shadow:0 0 0 3px #185FA5"></span>Blue ring: on the route</div>
+    <div><span class="shp" style="width:11px;height:11px;border-radius:50%;background:#888780;border:2px dashed #534AB7"></span>Dashed purple: someone is going here</div>
     <div><span style="display:inline-block;width:14px;height:4px;background:#534AB7;margin-right:8px;vertical-align:3px"></span>Walking route</div>
     <div><span style="display:inline-block;width:14px;border-top:2px dashed #534AB7;margin-right:8px;vertical-align:3px"></span>Poncey-Highland boundary</div>
     <div class="muted" style="max-width:200px;line-height:1.3;margin-top:4px">Tap empty map to add a stop. Tap a symbol for details, then "Add a stop here."</div>
@@ -49,20 +50,23 @@ function statusColor(d) {
 }
 
 // Square symbol for apartment buildings and diamond symbol for businesses, churches, and hotels; a blue ring marks those on the route.
-function shapeIcon(kind, color, on, text) {
+function shapeIcon(kind, color, on, text, claimed) {
   const size = kind === 'apt' ? 14 : 15;
   return L.divIcon({ className: '', iconSize: [size, size],
-    html: `<div class="${kind === 'apt' ? 'mk-apt' : 'mk-place'}${on ? ' mk-on' : ''}" style="width:${size}px;height:${size}px;background:${color}"><span>${text || ''}</span></div>` });
+    html: `<div class="${kind === 'apt' ? 'mk-apt' : 'mk-place'}${on ? ' mk-on' : ''}${claimed ? ' mk-claimed' : ''}" style="width:${size}px;height:${size}px;background:${color}"><span>${text || ''}</span></div>` });
 }
 
-// Restyle every symbol from its status color and whether it is on the route.
+// Restyle every symbol from its status color, whether it is on the route, and whether someone is going there.
 function styleAll() {
   homes.forEach(h => {
     const c = statusColor(h);
-    if (h.apt) h.marker.setIcon(shapeIcon('apt', c, h.on));
-    else { h.marker.setStyle({ fillColor: c, color: h.on ? '#185FA5' : '#555', weight: h.on ? 2.5 : 1 }); h.marker.setRadius(h.on ? 5 : 3.5); }
+    if (h.apt) h.marker.setIcon(shapeIcon('apt', c, h.on, '', h.claimed));
+    else {
+      h.marker.setStyle({ fillColor: c, color: h.claimed ? '#534AB7' : h.on ? '#185FA5' : '#555', weight: h.claimed || h.on ? 2.5 : 1, dashArray: h.claimed ? '3 2' : null });
+      h.marker.setRadius(h.on || h.claimed ? 5 : 3.5);
+    }
   });
-  places.forEach(p => p.marker.setIcon(shapeIcon('place', statusColor(p), p.on, p.shared_address_with ? '2' : '')));
+  places.forEach(p => p.marker.setIcon(shapeIcon('place', statusColor(p), p.on, p.shared_address_with ? '2' : '', p.claimed)));
 }
 let homes = [], places = [], routeLine = null, bufferM = 50;
 
@@ -76,6 +80,12 @@ function addHover(m, html) {
 
 // Every dot's pop-up gets a button that adds a route stop at that dot, since tapping a dot opens its details instead.
 function addStopButton(d) { return `<br><button class="addstop" onclick="addStopAt(${+d.lat}, ${+d.lon})">Add a stop here</button>`; }
+
+// A pop-up is built at the moment it opens, so the latest visit and who is going there are always current.
+function popupHtml(d) {
+  const base = d.lastVisit && d.labelBase ? d.labelBase : d.label;
+  return base + (d.lastVisit ? visitHtml(d.lastVisit) : '') + (typeof claimButtons === 'function' && me ? claimButtons(d) : '') + addStopButton(d);
+}
 function addStopAt(lat, lon) {
   map.closePopup();
   control.setWaypoints([...realStops().map(w => w.latLng), L.latLng(lat, lon)]);
@@ -91,16 +101,20 @@ const dataReady = Promise.all([loadCsv('data/home_doors.csv'), loadCsv('data/non
     const label = `${d.building_address}${d.unit ? ', Unit ' + d.unit : ''}<br>${d.building_type} · ${d.home_doors} home door${d.home_doors === '1' ? '' : 's'}`;
     const m = addHover(apt ? L.marker([+d.lat, +d.lon], { icon: shapeIcon('apt', '#888780', false), bubblingMouseEvents: false })
                            : L.circleMarker([+d.lat, +d.lon], { radius: 3.5, color: '#555', weight: 1, fillColor: '#888780', fillOpacity: 1, bubblingMouseEvents: false }), label)
-      .bindPopup(label + addStopButton(d)).addTo(map);
-    return { ...d, ref: d.door_id, label, n: +d.home_doors, pt: turf.point([+d.lon, +d.lat]), marker: m, apt, on: false };
+      .addTo(map);
+    const door = { ...d, ref: d.door_id, label, n: +d.home_doors, pt: turf.point([+d.lon, +d.lat]), marker: m, apt, on: false };
+    m.bindPopup(() => popupHtml(door));
+    return door;
   });
   places = p.map(d => {
     const shared = d.shared_address_with ? '<br>Shares this address with ' + d.shared_address_with : '';
     const labelBase = `<b>${d.name}</b><br>${d.type} · ${d.address}${shared}`;   // used once a logged visit replaces the old status line
     const label = `<b>${d.name}</b><br>${d.type} · ${d.address}<br>Status: ${d.status}${d.last_visit ? ' (' + d.last_visit + ')' : ''}${shared}`;
     const m = addHover(L.marker([+d.lat, +d.lon], { icon: shapeIcon('place', '#888780', false), bubblingMouseEvents: false, zIndexOffset: 500 }), label)
-      .bindPopup(label + addStopButton(d)).addTo(map);
-    return { ...d, ref: d.id, label, labelBase, pt: turf.point([+d.lon, +d.lat]), marker: m, on: false };
+      .addTo(map);
+    const door = { ...d, ref: d.id, label, labelBase, pt: turf.point([+d.lon, +d.lat]), marker: m, on: false };
+    m.bindPopup(() => popupHtml(door));
+    return door;
   });
   styleAll();
 }).catch(e => alert('Could not load the data files: ' + e));
@@ -195,8 +209,6 @@ async function loadVisits() {
     const v = latest[d.ref];
     d.lastVisit = v || null;
     const base = v && d.labelBase ? d.labelBase : d.label;
-    const extra = v ? visitHtml(v) : '';
-    d.marker.setTooltipContent(base + extra);
-    d.marker.setPopupContent(base + extra + addStopButton(d));
+    d.marker.setTooltipContent(base + (v ? visitHtml(v) : ''));
   });
 }
