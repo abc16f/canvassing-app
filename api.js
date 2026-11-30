@@ -1,0 +1,75 @@
+// Every database call the app makes goes through this file.
+// The publishable key is meant to be public. The database's access rules decide what each person can see,
+// and a person sees nothing until they join with a group's sign-in code.
+const SUPABASE_URL = window.APP_SUPABASE_URL || 'https://fsmrqphsvapnlghkpcmv.supabase.co';
+const SUPABASE_KEY = window.APP_SUPABASE_KEY || 'sb_publishable_HwtYNPyU_ElOwGp7OvGUFQ_wdlgatgb';
+
+window.API = (() => {
+  const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  // Turns a database error into a thrown error with a readable message.
+  async function run(promise) {
+    const { data, error } = await promise;
+    if (error) throw new Error(error.message);
+    return data;
+  }
+  const rpc = (fn, args) => run(sb.rpc(fn, args));
+
+  return {
+    async session() {
+      const { data } = await sb.auth.getSession();
+      return data.session;
+    },
+    // Volunteers sign in without an email. The phone keeps the sign-in until they tap Start over.
+    async signInAnonymously() {
+      const { error } = await sb.auth.signInAnonymously();
+      if (error) throw new Error(error.message);
+    },
+    async signOut() { await sb.auth.signOut(); },
+
+    // The signed-in person's own record, or null if they have not joined a group yet.
+    async me() {
+      const s = await this.session();
+      if (!s) return null;
+      const rows = await run(sb.from('person').select('person_id, full_name')
+        .eq('auth_user_id', s.user.id).eq('person_removed', false));
+      return rows[0] || null;
+    },
+    join: (code, name) => rpc('join_as_volunteer', { p_code: code, p_name: name }),
+
+    // The short lists that fill the buttons on each screen.
+    async lookups() {
+      const [groups, outcomes, commitments, answers, roles] = await Promise.all([
+        run(sb.from('place_group').select('place_group_id, place_group_name, good_for_walk_ins, sort_order').order('sort_order')),
+        run(sb.from('visit_outcome').select('visit_outcome_id, visit_outcome_name, sort_order').order('sort_order')),
+        run(sb.from('commitment').select('commitment_id, commitment_name, sort_order').order('sort_order')),
+        run(sb.from('commitment_answer').select('commitment_answer_id, commitment_answer_name, sort_order').order('sort_order')),
+        run(sb.from('person_role').select('person_role_id, person_role_name, sort_order').order('sort_order')),
+      ]);
+      return { groups, outcomes, commitments, answers, roles };
+    },
+
+    placesNear: (a) => rpc('places_near', a),
+
+    // Finds places in the database by name, for adding a must visit.
+    searchPlaces(text) {
+      const safe = text.replace(/[%_\\]/g, (c) => '\\' + c);
+      return run(sb.from('place').select('place_id, place_name, street_address, city')
+        .ilike('place_name', `%${safe}%`).not('place_geom', 'is', null).order('place_name').limit(8));
+    },
+
+    startRoute: (a) => rpc('start_solo_route', a),
+    routeStops: (routeId) => run(sb.from('planned_route_stop')
+      .select('planned_route_stop_id, stop_number, must_visit, stop_removed, place_id, place(place_name, street_address, city, place_type(place_type_name, place_group(good_for_walk_ins)))')
+      .eq('planned_route_id', routeId).eq('stop_removed', false).order('stop_number')),
+    // Which stops on the route already have a saved visit.
+    async visitedStopIds(stopIds) {
+      if (!stopIds.length) return [];
+      const rows = await run(sb.from('visit').select('planned_route_stop_id').in('planned_route_stop_id', stopIds));
+      return rows.map((r) => r.planned_route_stop_id);
+    },
+    addContact: (a) => rpc('add_contact', a),
+    logVisit: (a) => rpc('log_visit', a),
+    endRoute: (a) => rpc('end_route', a),
+  };
+})();

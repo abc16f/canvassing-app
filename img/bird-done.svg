@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="838 -18 470 577" width="300" height="368" role="img"><style>
+.ready-wave{animation:wave .9s ease-in-out infinite alternate;transform-origin:708px 298px}
+.ready-lines{animation:fade .9s ease-in-out infinite alternate}
+.ready-nod{animation:nod 1.8s ease-in-out infinite;transform-origin:641px 430px}
+.done-hop{animation:hop2 1.6s ease-in-out infinite}
+.done-wingL{animation:flapL 1.6s ease-in-out infinite;transform-origin:1012px 299px}
+.done-wingR{animation:flapR 1.6s ease-in-out infinite;transform-origin:1156px 299px}
+.done-board{animation:wiggle 1.6s ease-in-out infinite;transform-origin:916px 330px}
+.bit{animation:fall 2.4s linear infinite}.b1{animation-delay:-.6s}.b2{animation-delay:-1.2s}.b3{animation-delay:-1.8s}
+.cheer-hop,.cheer-lines{animation:chop 3.6s infinite}
+.cheer-toss{animation:toss 3.6s infinite}
+.cheer-spin{animation:spin 3.6s infinite;transform-origin:254.6px 58.4px}
+.cheer-hold{animation:hold 3.6s infinite}
+.cheer-wingL{animation:wingL 3.6s infinite;transform-origin:134px 293px}
+.cheer-wingR{animation:wingR 3.6s infinite;transform-origin:274px 293px}
+@keyframes chop{0%{transform:translateY(0)}4%{transform:translateY(3px)}9%{transform:translateY(-15px)}14%{transform:translateY(0)}17%{transform:translateY(3px)}22%{transform:translateY(-15px)}27%,43.7%{transform:translateY(0)}46.4%{transform:translateY(6px)}50.4%{transform:translateY(-42px)}55.8%,86.6%{transform:translateY(0)}90.6%{transform:translateY(6px)}94.6%,100%{transform:translateY(0)}}
+@keyframes hold{0%{transform:translateY(0);opacity:1}4%{transform:translateY(3px)}9%{transform:translateY(-15px)}14%{transform:translateY(0)}17%{transform:translateY(3px)}22%{transform:translateY(-15px)}27%,43.7%{transform:translateY(0);opacity:1}46.4%{transform:translateY(6px);opacity:1}46.9%,86.9%{opacity:0}87.3%{transform:translateY(0);opacity:1}90.6%{transform:translateY(6px)}94.6%,100%{transform:translateY(0);opacity:1}}
+@keyframes wingL{0%,46.4%{opacity:0;transform:rotate(0)}46.9%{opacity:1;transform:rotate(0)}66.5%{transform:rotate(14deg)}86.6%{opacity:1;transform:rotate(0)}87.1%,100%{opacity:0}}
+@keyframes wingR{0%{transform:rotate(0)}9%{transform:rotate(-7deg)}14%{transform:rotate(0)}22%{transform:rotate(-7deg)}27%,46.4%{transform:rotate(0)}56.5%{transform:rotate(-14deg)}66.5%{transform:rotate(0)}76.6%{transform:rotate(-14deg)}86.6%,100%{transform:rotate(0)}}
+@keyframes toss{0%{transform:translate(-51.1px,287px)}4%{transform:translate(-51.1px,290px)}9%{transform:translate(-51.1px,272px)}14%{transform:translate(-51.1px,287px)}17%{transform:translate(-51.1px,290px)}22%{transform:translate(-51.1px,272px)}27%,43.7%{transform:translate(-51.1px,287px)}46.4%{transform:translate(-51.1px,293px);animation-timing-function:ease-out}67.8%{transform:translate(-40px,6px);animation-timing-function:ease-in}87.3%{transform:translate(-51.1px,287px)}90.6%{transform:translate(-51.1px,293px)}94.6%,100%{transform:translate(-51.1px,287px)}}
+@keyframes spin{0%,46.4%{transform:rotate(-103.3deg)}87.3%,100%{transform:rotate(256.7deg)}}
+@keyframes hop{0%,100%{transform:translateY(0)}45%{transform:translateY(-22px)}}
+.done-mouth{animation:mgrow 1.6s ease-in-out infinite;transform-origin:1091.9px 212.8px}.done-closed{animation:mshut 1.6s infinite}
+@keyframes mgrow{0%,38.9%{opacity:0;transform:translate(-8px,-4px) scale(.3)}39%{opacity:1;transform:translate(-8px,-4px) scale(.3)}54%,84%{opacity:1;transform:translate(0,0) scale(1)}95%{opacity:1;transform:translate(-8px,-4px) scale(.3)}95.1%,100%{opacity:0;transform:translate(-8px,-4px) scale(.3)}}
+@keyframes mshut{0%,38.9%{opacity:1}39%,95%{opacity:0}95.1%,100%{opacity:1}}
+@keyframes hop2{0%,45%,100%{transform:translateY(0)}52%{transform:translateY(6px);animation-timing-function:ease-out}72%{transform:translateY(-70px);animation-timing-function:ease-in}90%{transform:translateY(0)}95%{transform:translateY(4px)}}
+@keyframes flapL{0%,100%{transform:rotate(0)}50%{transform:rotate(14deg)}}
+@keyframes flapR{0%,100%{transform:rotate(0)}50%{transform:rotate(-14deg)}}
+@keyframes wave{from{transform:rotate(-10deg)}to{transform:rotate(14deg)}}
+@keyframes nod{0%,100%{transform:rotate(0)}50%{transform:rotate(-3deg)}}
+@keyframes wiggle{0%,100%{transform:rotate(0)}50%{transform:rotate(-8deg)}}
+@keyframes fade{0%,100%{opacity:.25}50%{opacity:1}}
+@keyframes fall{0%{transform:translateY(-14px);opacity:0}15%{opacity:1}85%{opacity:1}100%{transform:translateY(40px);opacity:0}}
+@media (prefers-reduced-motion:reduce){svg *{animation:none!important}}
+</style>
+  
+  <title>Brown thrasher mascot animations</title><desc>Three looping animations: Cheer does two small hops then a big one and tosses a clipboard, Ready waves one wing, Done flaps its wings as confetti falls.</desc><g id="wings-wide">
+    <g id="confetti1">
+      <g class="bit b0"><rect x="945.3" y="101.8" width="16" height="16" transform="translate(524.1 968) rotate(-70)" style="fill: #7f77dd;" />
+      </g><g class="bit b1"><rect x="904.5" y="19.9" width="16" height="16" transform="translate(574.2 875.8) rotate(-70)" style="fill: #7f77dd;" />
+      </g><g class="bit b2"><rect x="1245.3" y="41.7" width="16" height="16" transform="translate(96.4 534.3) rotate(-25)" style="fill: #1d9e75;" />
+      </g><g class="bit b3"><rect x="1164" y="58.2" width="16" height="16" transform="translate(81.8 501.5) rotate(-25)" style="fill: #1d9e75;" />
+      </g><g class="bit b0"><circle cx="1043" cy="74.3" r="8" style="fill: #ef9f27;" />
+      </g><g class="bit b1"><circle cx="1233.3" cy="153.7" r="8" style="fill: #d4537e;" />
+      </g><g class="bit b2"><circle cx="1100" cy="27.9" r="8" style="fill: #d4537e;" />
+      </g><g class="bit b3"><rect x="898.1" y="177.2" width="14" height="14" transform="translate(235.1 820) rotate(-55)" style="fill: #ef9f27;" />
+      </g><g class="bit b0"><rect x="1277.6" y="189.3" width="14" height="14" transform="translate(-7 339.2) rotate(-15)" style="fill: #7f77dd;" />
+    </g></g>
+    <g class="done-hop"><g id="tail2">
+      <path d="M1178.4,401.7c32.5,23.8,58.3,52.7,57.6,64.5-.8,11.9-27.8,2.2-60.3-21.6-32.5-23.8-58.3-52.7-57.6-64.5s27.8-2.2,60.3,21.6Z" style="fill: #7a3e1d; stroke: #b8693a; stroke-miterlimit: 8; stroke-width: 3px;" />
+      <path d="M1184.2,390.7c34.7,23.8,62.4,52.9,61.9,64.9s-28.9,2.6-63.6-21.2c-34.7-23.8-62.4-52.9-61.9-64.9s28.9-2.6,63.6,21.2Z" style="fill: #8e4a24; stroke: #b8693a; stroke-miterlimit: 8; stroke-width: 3px;" />
+      <path d="M1183.9,375.5c32.6,22.4,58.7,50.3,58.2,62.4s-27.3,3.7-59.9-18.7c-32.6-22.4-58.7-50.3-58.2-62.4s27.3-3.7,59.9,18.7Z" style="fill: #7a3e1d; stroke: #b8693a; stroke-miterlimit: 8; stroke-width: 3px;" />
+    </g>
+    <g id="legs2">
+      <line x1="1055.9" y1="431.3" x2="1053.9" y2="467.3" style="fill: none; stroke: #6b4226; stroke-linecap: round; stroke-miterlimit: 8; stroke-width: 6px;" />
+      <line x1="1111.9" y1="431.3" x2="1113.9" y2="467.3" style="fill: none; stroke: #6b4226; stroke-linecap: round; stroke-miterlimit: 8; stroke-width: 6px;" />
+      <path d="M1037.9,479.3l16-12,16,12M1053.9,467.3v16" style="fill: none; stroke: #6b4226; stroke-linecap: round; stroke-miterlimit: 8; stroke-width: 5px;" />
+      <path d="M1097.9,479.3l16-12,16,12M1113.9,467.3v16" style="fill: none; stroke: #6b4226; stroke-linecap: round; stroke-miterlimit: 8; stroke-width: 5px;" />
+    </g>
+    <g id="wings1">
+      <g class="done-wingL"><path d="M1015.9,271.3l-8,56-116-52,124-4Z" style="fill: #8e4a24; stroke: #8e4a24; stroke-linejoin: round; stroke-width: 10px;" />
+      <line x1="951.9" y1="287.3" x2="971.9" y2="299.3" style="fill: none; stroke: #f5e6c8; stroke-linecap: round; stroke-miterlimit: 8; stroke-width: 4px;" />
+      </g><g class="done-wingR"><path d="M1151.9,271.3l8,56,116-52-124-4Z" style="fill: #8e4a24; stroke: #8e4a24; stroke-linejoin: round; stroke-width: 10px;" />
+      <line x1="1215.9" y1="287.3" x2="1195.9" y2="299.3" style="fill: none; stroke: #f5e6c8; stroke-linecap: round; stroke-miterlimit: 8; stroke-width: 4px;" />
+    </g></g>
+    <g id="clipboard3" class="done-board">
+      <rect x="876.2" y="239" width="80" height="88" rx="6" ry="6" transform="translate(-41.2 337.1) rotate(-20.4)" style="fill: #faf6ec; stroke: #6b4226; stroke-miterlimit: 8; stroke-width: 3px;" />
+      <rect x="886.2" y="231.9" width="28" height="16" rx="4" ry="4" transform="translate(-27.2 328.8) rotate(-20.4)" style="fill: #6b4226;" />
+      <g id="checklist3" data-checks="2" transform="translate(916.2 283) rotate(-20.4)"><path d="M-28,-14l8,8,14-16" style="fill: none; stroke: #1d9e75; stroke-linecap: round; stroke-miterlimit: 8; stroke-width: 4px;" /><line x1="2" y1="-12" x2="26" y2="-12" style="fill: none; stroke: #b4b2a9; stroke-miterlimit: 8; stroke-width: 4px;" /><path d="M-28,10l8,8,14-16" style="fill: none; stroke: #1d9e75; stroke-linecap: round; stroke-miterlimit: 8; stroke-width: 4px;" /><line x1="2" y1="12" x2="26" y2="12" style="fill: none; stroke: #b4b2a9; stroke-miterlimit: 8; stroke-width: 4px;" /></g>
+    </g>
+    <g id="done-head-body" transform="translate(0 0.2)">
+    <g id="body2">
+      <path d="M1086,249.2c14.8,0,28.7-18.2,39-8.3,23,22.2,47,55.8,47,94.2,0,55.2-39.4,100-88,100s-88-44.8-88-100,24-72,43-92,32.2,6.1,47,6.1h0Z" style="fill: #a65a2e;" />
+      <path d="M1089,215.6c3.5,2.4,29,61.5,35.7,73.3,10.5,18.5,15.3,39.9,15.3,66.3,0,37.6-25.1,68-56,68s-56-30.4-56-68,4.4-47.3,11-66.3c7.2-20.8,32.1-70.8,35.5-72.9s11.3-2.5,14.5-.3h0Z" style="fill: #f5e6c8;" />
+      <g id="chest-dots2">
+        <ellipse cx="1064" cy="323.1" rx="5" ry="8" style="fill: #6b4226;" />
+        <ellipse cx="1104" cy="323.1" rx="5" ry="8" style="fill: #6b4226;" />
+        <ellipse cx="1056" cy="351.1" rx="5" ry="8" style="fill: #6b4226;" />
+        <ellipse cx="1084" cy="347.1" rx="5" ry="8" style="fill: #6b4226;" />
+        <ellipse cx="1112" cy="351.1" rx="5" ry="8" style="fill: #6b4226;" />
+        <ellipse cx="1068" cy="379.1" rx="5" ry="8" style="fill: #6b4226;" />
+        <ellipse cx="1100" cy="379.1" rx="5" ry="8" style="fill: #6b4226;" />
+        <ellipse cx="1084" cy="403.1" rx="5" ry="8" style="fill: #6b4226;" />
+      </g>
+    </g>
+    <g id="head2">
+      <path id="head-shape2" d="M1084,130.1c37.6,0,67.5,25.8,61,81-4.1,35.1-23.4,55-61,55s-56.3-6.3-64-57c-6.3-41,26.4-79,64-79Z" style="fill: #a65a2e;" /><g id="beanie2" transform="translate(1084 130.1) scale(1.85) translate(0 -74)"><path d="M-33 88 Q-38 50 -6 40 Q26 32 46 50 Q56 62 46 72 Q38 62 31 70 L33 88 Z" fill="#2F5DA8"/><path d="M-34 76 Q0 68 32 76 L33 82 Q0 74 -34 82 Z" fill="#FFFFFF"/><circle cx="-14" cy="56" r="1.8" fill="#FFFFFF"/><circle cx="10" cy="50" r="1.8" fill="#FFFFFF"/><circle cx="30" cy="54" r="1.8" fill="#FFFFFF"/><rect x="-36" y="82" width="72" height="12" rx="6" fill="#C8372D"/><circle cx="50" cy="70" r="8" fill="#FFFFFF" stroke="#D3D1C7" stroke-width="1"/></g>
+      <g id="eyes2">
+        <circle cx="1058" cy="187.1" r="19" style="fill: #fffdf7;" />
+        <circle cx="1058" cy="189.1" r="15" style="fill: #e8a33c;" />
+        <circle cx="1058" cy="189.1" r="9" style="fill: #2a1a10;" />
+        <circle cx="1063" cy="181.1" r="4.4" style="fill: #fff;" />
+        <circle cx="1110" cy="187.1" r="19" style="fill: #fffdf7;" />
+        <circle cx="1110" cy="189.1" r="15" style="fill: #e8a33c;" />
+        <circle cx="1110" cy="189.1" r="9" style="fill: #2a1a10;" />
+        <circle cx="1115" cy="181.1" r="4.4" style="fill: #fff;" />
+        <path d="M1034,211.1v-12c16-9.3,32-9.3,48,0v12h-48Z" style="fill: #a65a2e;" />
+        <path d="M1038,199.1c13.3-7.3,26.7-7.3,40,0" style="fill: none; stroke: #6b3a1e; stroke-linecap: round; stroke-miterlimit: 8; stroke-width: 3.6px;" />
+        <path d="M1086,211.1v-12c16-9.3,32-9.3,48,0v12h-48Z" style="fill: #a65a2e;" />
+        <path d="M1090,199.1c13.3-7.3,26.7-7.3,40,0" style="fill: none; stroke: #6b3a1e; stroke-linecap: round; stroke-miterlimit: 8; stroke-width: 3.6px;" />
+      </g>
+      <path id="bill2" d="M1090,199.1c3.7,1.9,1,7,0,12s-4.5,17.7-7.5,22c-3-10.7-5.2-14.8-5.5-20.7s-3.1-9.6-.5-11.8c7.9-6.6,10.5-3.1,13.5-1.6h0Z" style="fill: #3a2a1e;" class="done-closed" />
+      <g class="done-mouth"><g class="done-open" transform="translate(1287.9 -0.2) scale(-1 1)"><path d="M193.9,209.3c6.7-5.3,5.3-3.3,12,2,1.3,12,19,18.9,21.7,26.9-9.3-6.7-25.7-14.2-33.7-24.9v-4Z" style="fill: #3a2a1e;" /><path d="M194.4,216.1c-1.7-8.4,1.3-14.3,9.1-17.8,13.9-7.6,45.2-13.9,53.5-12.6-19.5,10.4-62,29.6-59,32.2l-3.6-1.8h0Z" style="fill: #3a2a1e;" /></g></g><g id="cheeks2">
+        <circle cx="1038.5" cy="221.1" r="12" style="fill: #e9a48c; isolation: isolate; opacity: .9;" />
+        <circle cx="1129.5" cy="221.1" r="12" style="fill: #e9a48c; isolation: isolate; opacity: .9;" />
+      </g>
+    </g>
+    </g>
+  </g><g style="isolation: isolate;">
+      <g style="isolation: isolate;">
+        
+      </g>
+    </g>
+    </g>
+</svg>

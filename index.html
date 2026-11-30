@@ -2,146 +2,26 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>Poncey-Highland canvassing plan</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light only">
+<meta name="theme-color" content="#534AB7">
+<title>Community outreach</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="img/icon-192.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Outreach">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css">
-<style>
-  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, sans-serif; }
-  #map { position: absolute; top: 0; bottom: 0; left: 0; right: 0; }
-  #panel { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 1000; background: #fff;
-           border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.2); padding: 10px 12px; font-size: 14px; max-width: 520px; margin: 0 auto; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .stat { flex: 1; background: #f3f2ee; border-radius: 8px; padding: 6px 8px; min-width: 90px; }
-  .stat b { display: block; font-size: 20px; }
-  .muted { color: #666; font-size: 12px; }
-  button { font-size: 13px; padding: 6px 10px; border: 1px solid #bbb; border-radius: 8px; background: #fff; }
-  .chips span { display: inline-block; border: 1px solid #bbb; border-radius: 8px; padding: 2px 8px; margin: 2px 2px 0 0; font-size: 12px; cursor: pointer; }
-  .chips span.on { background: #e6f1fb; border-color: #378add; color: #0c447c; }
-  .leaflet-routing-container { display: none; }
-  .legend { background: #fff; border-radius: 10px; box-shadow: 0 1px 6px rgba(0,0,0,.25); padding: 6px 10px; font-size: 12px; line-height: 1.7; }
-  .legend summary { font-weight: 600; cursor: pointer; }
-  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -2px; }
-  .addstop { margin-top: 6px; font-size: 13px; padding: 4px 8px; }
-  .legend h4 { margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #666; }
-  .shp { display: inline-block; margin-right: 8px; vertical-align: -1px; box-sizing: border-box; border: 1px solid #555; }
-  .dia { transform: rotate(45deg); }
-  .mk-apt, .mk-place { box-sizing: border-box; border: 2px solid #fff; box-shadow: 0 0 0 1px #555; display: flex; align-items: center; justify-content: center; }
-  .mk-place { transform: rotate(45deg); }
-  .mk-place span { transform: rotate(-45deg); font: 700 10px system-ui, sans-serif; color: #fff; }
-  .mk-on { box-shadow: 0 0 0 3px #185FA5 !important; }
-  #gate { position: fixed; inset: 0; z-index: 3000; background: #f3f2ee; display: flex; align-items: center; justify-content: center; padding: 16px; }
-  #gate.hide { display: none; }
-  #gate .card { background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.15); padding: 20px; max-width: 360px; width: 100%; }
-  #gate h2 { margin: 0 0 6px; font-size: 20px; }
-  #gate input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px 10px; border: 1px solid #bbb; border-radius: 8px; margin: 10px 0; }
-  #gate button.main { width: 100%; font-size: 15px; padding: 9px; background: #534AB7; color: #fff; border: none; }
-  #gateMsg { margin-top: 10px; font-size: 14px; }
-  #who a { color: #534AB7; cursor: pointer; text-decoration: underline; }
-  .leaflet-tooltip { white-space: normal; width: max-content; max-width: 280px; }
-  .visit { margin-top: 6px; padding-top: 6px; border-top: 1px solid #ddd; }
-  .visit .contact { margin-top: 4px; padding: 4px 6px; background: #fbf3e4; border-radius: 6px; }
-  .mk-claimed { outline: 2px dashed #534AB7; outline-offset: 2px; }
-  .claimline { margin-top: 6px; }
-  .claimline .taken { color: #534AB7; }
-  button.go { background: #534AB7; color: #fff; border: none; }
-  button.go:disabled { background: #c9c6e8; }
-  #doorPanel { position: fixed; inset: 0; z-index: 2000; background: #fff; overflow-y: auto; display: none; font-size: 15px; }
-  #doorPanel.open { display: block; }
-  .dp-top { position: sticky; top: 0; background: #fff; border-bottom: 1px solid #ddd; padding: 10px 12px; }
-  .dp-body { padding: 12px 16px 40px; max-width: 560px; margin: 0 auto; }
-  .dp-body h2 { margin: 4px 0; font-size: 20px; }
-  .dp-body h3 { margin: 18px 0 4px; font-size: 15px; }
-  .dp-claim { margin-top: 12px; padding: 8px 10px; background: #eeedf8; border: 1px dashed #534AB7; border-radius: 8px; }
-  .dp-actions { margin-top: 20px; display: flex; flex-direction: column; gap: 10px; }
-  .dp-actions button { font-size: 15px; padding: 10px; }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="gate">
-  <div class="card">
-    <h2>Poncey-Highland canvassing</h2>
-    <div class="muted" style="font-size:14px">This map is for invited canvassers. Enter your email and we will send you a sign-in link.</div>
-    <div id="gateForm">
-      <input id="email" type="email" placeholder="you@example.com" autocomplete="email">
-      <button class="main" id="sendLink">Email me a sign-in link</button>
-    </div>
-    <div id="gateMsg"></div>
-  </div>
-</div>
-<div id="map"></div>
-<div id="panel">
-  <div class="row" style="justify-content:space-between">
-    <b>Poncey-Highland</b>
-    <span class="muted" id="routeInfo">Tap anywhere on the map to add a stop</span>
-  </div>
-  <div class="muted" id="who"></div>
-  <div class="row" style="margin-top:6px; align-items:stretch">
-    <div class="stat"><span class="muted">Homes on route, not apartments</span><b id="homeCount">0</b></div>
-    <div class="stat"><span class="muted">Apartment buildings on route</span><b id="aptCount">0</b><span class="muted" id="aptHomes">0 homes inside</span></div>
-    <div class="stat"><span class="muted">Other doors on route</span><b id="otherCount">0</b></div>
-  </div>
-  <div class="chips" style="margin-top:6px"><span class="muted">Visited in last: </span>
-    <span data-days="7">7 days</span><span data-days="30" class="on">30 days</span><span data-days="90">90 days</span><span data-days="182">6 months</span><span data-days="365">1 year</span>
-  </div>
-  <div class="row" style="margin-top:6px">
-    <button id="undo">Undo last stop</button>
-    <button id="loop">Close the loop</button>
-    <button id="clear">Clear route</button>
-    <label class="muted">Counts doors within <select id="buffer"><option>30</option><option>40</option><option selected>50</option><option>60</option><option>80</option></select> m</label>
-  </div>
-</div>
-
+<div id="app"></div>
+<div id="toast" role="status"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
-<script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
-<script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
 <script src="https://unpkg.com/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
-<script>
-// Sign-in. The publishable key is meant to be public; the database's access rules decide what each person can see.
-const SUPABASE_URL = 'https://fsmrqphsvapnlghkpcmv.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_HwtYNPyU_ElOwGp7OvGUFQ_wdlgatgb';
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-let me = null;   // the signed-in canvasser's name and organizer flag, once confirmed
-
-const gate = document.getElementById('gate'), gateMsg = document.getElementById('gateMsg'), gateForm = document.getElementById('gateForm');
-function showGate(msg, showForm) {
-  me = null; gate.classList.remove('hide');
-  gateForm.style.display = showForm ? '' : 'none';
-  gateMsg.innerHTML = msg || '';
-}
-
-// Sends a one-time sign-in link. Only people already invited can get one, because sign-ups are turned off.
-document.getElementById('sendLink').onclick = async () => {
-  const email = document.getElementById('email').value.trim();
-  if (!email) { gateMsg.textContent = 'Type your email first.'; return; }
-  gateMsg.textContent = 'Sending...';
-  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
-  gateMsg.textContent = error
-    ? (/signup|not allowed|not found/i.test(error.message) ? 'That email is not on the invite list. Ask Alex or Amir to invite you.'
-      : /rate limit/i.test(error.message) ? 'Too many sign-in emails were sent recently. Wait an hour and try again.'
-      : 'Could not send the link: ' + error.message)
-    : 'Check your email for the sign-in link. Open it on this device.';
-};
-
-// After sign-in, confirm the person is on the team list before showing the map.
-async function checkMember(session) {
-  if (!session) return showGate('', true);
-  const { data, error } = await sb.from('members').select('display_name, is_organizer').eq('user_id', session.user.id);
-  if (error) return showGate('Could not check the team list: ' + error.message + '<br><button onclick="signOut()" style="margin-top:8px">Sign out</button>', false);
-  if (!data.length) return showGate(`You are signed in as ${session.user.email}, but you are not on the team list yet. Ask Alex or Amir to add you.<br><button onclick="signOut()" style="margin-top:8px">Sign out</button>`, false);
-  me = { ...data[0], id: session.user.id };
-  gate.classList.add('hide');
-  document.getElementById('who').innerHTML = `Signed in as ${me.display_name}${me.is_organizer ? ' (organizer)' : ''} · <a onclick="signOut()">Sign out</a>`;
-  loadVisits();    // from map.js: adds each door's latest visit to its hover box
-  startClaims();   // from door.js: shows who is going where, refreshed every minute
-}
-async function signOut() { await sb.auth.signOut(); }
-
-// Runs when the page opens and whenever someone signs in or out. The check waits a moment so it does not block the sign-in library.
-sb.auth.onAuthStateChange((event, session) => setTimeout(() => checkMember(session), 0));
-</script>
-<script src="map.js"></script>
-<script src="door.js"></script>
+<script src="api.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
