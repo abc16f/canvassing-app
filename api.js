@@ -50,6 +50,16 @@ window.API = (() => {
     },
 
     placesNear: (a) => rpc('places_near', a),
+    groupCounts: (a) => rpc('group_counts', a),
+
+    // Street address lookup from OpenStreetMap. Only runs when someone taps Find, so it stays well under their one-per-second limit.
+    async geocode(text) {
+      const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=us&addressdetails=0'
+        + '&viewbox=-85.7,35.1,-80.8,30.3&q=' + encodeURIComponent(text);
+      const r = await fetch(url, { headers: { 'Accept-Language': 'en' } });
+      if (!r.ok) throw new Error('Address lookup failed (' + r.status + ')');
+      return (await r.json()).map((x) => ({ label: x.display_name, lat: +x.lat, lng: +x.lon }));
+    },
 
     // Finds places in the database by name, for adding a must visit.
     searchPlaces(text) {

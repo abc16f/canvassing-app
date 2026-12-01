@@ -135,20 +135,42 @@ const SCREENS = {
     app.innerHTML = topbar('Canvass on my own', { back: 'start' }) + '<div class="loading">Loading…</div>';
     let LK;
     try { LK = await lookups(); } catch (e) { app.innerHTML = topbar('Canvass on my own', { back: 'start' }) + `<div class="body"><div class="err">${esc(plain(e))}</div></div>`; return; }
+    const HOUSES = 'Houses';
     const walkin = LK.groups.filter((g) => g.good_for_walk_ins), callfirst = LK.groups.filter((g) => !g.good_for_walk_ins);
+    const PARTS = { morning: ['Morning', '08:00', '12:00'], afternoon: ['Afternoon', '12:00', '17:00'], evening: ['Evening', '17:00', '20:00'] };
+    const MILES = [0.5, 1, 1.5, 2, 3, 5], YESDAYS = [[14, '2 weeks'], [30, '1 month'], [60, '2 months'], [90, '3 months']];
+    const savedCall = store.get('callfirst', {});
     const st = {
-      start: store.get('start'),            // { lat, lng } where the route starts
-      groups: new Set(store.get('groups', walkin.map((g) => g.place_group_id))),
+      start: store.get('start'),            // { lat, lng, label } where the route starts
+      walk: new Set(store.get('walkin', walkin.filter((g) => g.place_group_name !== HOUSES).map((g) => g.place_group_id))),
+      call: Object.fromEntries(callfirst.map((g) => [g.place_group_id, savedCall[g.place_group_id] ?? 1])),   // 0 off, 1 said yes only, 2 all
+      miles: store.get('miles', 2), yesDays: store.get('yesdays', 60),
+      when: { mode: 'now', part: 'afternoon', date: '' },
       count: store.get('count', 5),
-      must: [], skip: [], stops: [], undo: [], busy: false,
+      must: [], skip: [], stops: [], counts: {}, undo: [], busy: false, seq: 0,
     };
-    const groupChips = (list) => list.map((g) => chip(g.place_group_name, st.groups.has(g.place_group_id), `data-g="${g.place_group_id}"`)).join('');
-    app.innerHTML = topbar('Canvass on my own', { back: 'start' }) + `<div id="map"></div><div class="body" style="gap: 16px">
-      <div id="startmsg" class="hint">Finding your location…</div>
+    walkin.filter((g) => g.place_group_name === HOUSES).forEach((g) => st.walk.delete(g.place_group_id));
+    const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+    const hourNow = () => new Date().getHours() + new Date().getMinutes() / 60;
+
+    app.innerHTML = topbar('Canvass on my own', { back: 'start' }) + `
+      <div class="startcard"><div class="label" style="color: var(--acc); font-size: 15px">Where are you starting?</div>
+        <div class="hint">Type a street address with the city, or the name of a place on our list.<br>Example: <b>1085 Ponce de Leon Ave NE, Atlanta, GA 30306</b></div>
+        <div style="display: flex; gap: 8px; margin-top: 10px"><input id="addr" class="field" placeholder="Street address, city, or place name" style="flex: 1; min-width: 0" autocomplete="street-address"><button class="btn-sm solid" id="addrfind">Find</button></div>
+        <div id="addrres"></div>
+        <div id="startmsg" class="small" style="margin-top: 8px"></div>
+        <button class="linkbtn" id="useloc">Use my location instead</button></div>
+      <div id="map"></div><div class="body" style="gap: 18px">
+      <div><div class="label">When are you going?</div><div class="chips" id="whenmode">${chip('Now', true, 'data-mode="now"')}${chip('Later today', false, 'data-mode="later"')}${chip('Another day', false, 'data-mode="day"')}</div>
+        <div id="whendetail" style="margin-top: 8px"></div></div>
+      <div><div class="label">How far will you go?</div><div class="chips" id="miles">${MILES.map((m) => chip(`${m} mi`, m === st.miles, `data-m="${m}"`)).join('')}</div></div>
       <div><div class="label">What kinds of places?</div>
-        <div class="small">Walk-in places are picked. Places that are usually better to call first are picked only if you choose them, and any that said yes to a visit are added anyway.</div>
-        <div class="small" style="font-weight: 600; margin: 8px 0 6px">Good for walk-ins</div><div class="chips">${groupChips(walkin)}</div>
-        <div class="small" style="font-weight: 600; margin: 8px 0 6px">Usually better to call first</div><div class="chips">${groupChips(callfirst)}</div></div>
+        <div class="small" style="font-weight: 600; margin: 4px 0 6px">Good for walk-ins</div><div class="chips" id="walkchips"></div>
+        <div class="small" style="margin-top: 6px">Houses are coming after the beta.</div>
+        <div class="small" style="font-weight: 600; margin: 14px 0 2px">Usually better to call first</div>
+        <div class="small">Tap once for only the places that said yes to a visit. Tap again for all of them. A third tap turns it off.</div>
+        <div class="small" style="margin: 8px 0 6px">Count yeses from the last</div><div class="chips" id="yesdays">${YESDAYS.map(([d, t]) => chip(t, d === st.yesDays, `data-d="${d}"`)).join('')}</div>
+        <div class="chips" id="callchips" style="margin-top: 10px"></div></div>
       <div><div class="label">How many places?</div><div class="stepper"><button id="minus" aria-label="Fewer">&#8722;</button><output id="count">${st.count}</output><button id="plus" aria-label="More">+</button></div></div>
       <div><div class="label">Add a place you want to visit</div><div class="small" style="margin: -2px 0 8px">Type a business or place name, then tap Find. It goes on your route as a must visit.</div>
         <div style="display: flex; gap: 8px"><input id="q" class="field" placeholder="Business or place name" style="flex: 1; min-width: 0"><button class="btn-sm" id="find">Find</button></div>
@@ -161,36 +183,101 @@ const SCREENS = {
         <button class="btn sec" id="reroll" disabled>Show me another route</button></div></div><div id="undo"></div>`;
 
     // The map. Tapping it moves the starting point.
-    const map = L_map();
-    function L_map() {
-      const m = L.map('map', { zoomControl: true }).setView([33.749, -84.388], 12);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(m);
-      m.on('click', (e) => { tapped = true; setStart(e.latlng.lat, e.latlng.lng, 'Starting from the spot you tapped. Tap the map again to move it.'); });
-      return m;
-    }
+    const map = window.L.map('map', { zoomControl: true }).setView([33.749, -84.388], 12);
+    window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
     const layer = window.L.layerGroup().addTo(map);
-    let youMarker = null, tapped = false;
-    function setStart(lat, lng, note) {
-      st.start = { lat, lng }; store.set('start', st.start);
-      $('#startmsg').textContent = note;
+    let youMarker = null, chosen = false;
+    map.on('click', (e) => { chosen = true; setStart(e.latlng.lat, e.latlng.lng, 'the spot you tapped on the map'); });
+    function setStart(lat, lng, label) {
+      st.start = { lat, lng, label }; store.set('start', st.start);
+      $('#startmsg').innerHTML = `<span class="ok">&#10003; Starting from ${esc(label)}.</span> Tap the map to move it.`;
       if (youMarker) youMarker.setLatLng([lat, lng]);
       else youMarker = window.L.marker([lat, lng], { icon: window.L.divIcon({ className: '', html: '<div class="you"></div>', iconSize: [18, 18] }), zIndexOffset: 1000 }).addTo(map);
       st.skip = []; refresh(true);
     }
 
+    // The trip's day and time range, as the database expects it. "Now" lets the database use the next hour.
+    function tripTime() {
+      const w = st.when;
+      if (w.mode === 'now') return {};
+      const [, from, to] = PARTS[w.part];
+      return { p_visit_date: w.mode === 'later' ? today() : w.date, p_visit_from: from, p_visit_to: to };
+    }
+    function drawWhen() {
+      $$('#whenmode .chip').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === st.when.mode));
+      const parts = (dis) => Object.entries(PARTS).map(([k, [t, , to]]) => chip(t, st.when.part === k, `data-part="${k}" ${dis(to) ? 'disabled' : ''}`)).join('');
+      if (st.when.mode === 'later') {
+        const gone = (to) => +to.slice(0, 2) <= hourNow();
+        if (gone(PARTS[st.when.part][2])) st.when.part = Object.keys(PARTS).find((k) => !gone(PARTS[k][2])) || 'evening';
+        $('#whendetail').innerHTML = `<div class="chips">${parts(gone)}</div>`;
+      } else if (st.when.mode === 'day') {
+        $('#whendetail').innerHTML = `<input id="whendate" class="field" type="date" min="${today()}" value="${esc(st.when.date)}" style="margin-bottom: 8px"><div class="chips">${parts(() => false)}</div>`;
+        $('#whendate').onchange = () => { st.when.date = $('#whendate').value; refresh(); };
+      } else $('#whendetail').innerHTML = '';
+      $$('#whendetail [data-part]').forEach((b) => b.onclick = () => { st.when.part = b.dataset.part; drawWhen(); refresh(); });
+    }
+    $$('#whenmode .chip').forEach((b) => b.onclick = () => {
+      st.when.mode = b.dataset.mode;
+      if (st.when.mode === 'day' && !st.when.date) { const d = new Date(Date.now() + 86400000); st.when.date = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+      drawWhen(); refresh();
+    });
+
+    function drawGroups() {
+      const c = (id) => st.counts[id] || { total: 0, said_yes: 0 };
+      $('#walkchips').innerHTML = walkin.map((g) => g.place_group_name === HOUSES
+        ? `<button type="button" class="chip soon" disabled>${esc(g.place_group_name)}</button>`
+        : `<button type="button" class="chip" data-w="${g.place_group_id}" aria-pressed="${st.walk.has(g.place_group_id)}">${esc(g.place_group_name)}<small>${c(g.place_group_id).total} nearby</small></button>`).join('');
+      $('#callchips').innerHTML = callfirst.map((g) => {
+        const s = st.call[g.place_group_id], n = c(g.place_group_id);
+        return `<button type="button" class="chip tri s${s}" data-c="${g.place_group_id}" aria-pressed="${s > 0}">${esc(g.place_group_name)}${s === 1 ? ' · said yes only' : s === 2 ? ' · all' : ''}<small>${n.said_yes} said yes · ${n.total} nearby</small></button>`;
+      }).join('');
+      $$('[data-w]').forEach((b) => b.onclick = () => {
+        const id = +b.dataset.w;
+        if (st.walk.has(id)) st.walk.delete(id); else st.walk.add(id);
+        store.set('walkin', [...st.walk]); st.skip = []; drawGroups(); refresh();
+      });
+      $$('[data-c]').forEach((b) => b.onclick = () => {
+        const id = +b.dataset.c;
+        st.call[id] = (st.call[id] + 1) % 3;
+        store.set('callfirst', st.call); st.skip = []; drawGroups(); refresh();
+      });
+    }
+    const allGroups = () => [...st.walk, ...callfirst.filter((g) => st.call[g.place_group_id] === 2).map((g) => g.place_group_id)];
+    const yesGroups = () => callfirst.filter((g) => st.call[g.place_group_id] === 1).map((g) => g.place_group_id);
+
     async function refresh(fit = false) {
       if (!st.start) return;
-      if (!st.groups.size) { $('#warn').innerHTML = '<div class="err">Pick at least one kind of place.</div>'; st.stops = []; draw(); return; }
+      if (!allGroups().length && !yesGroups().length) { $('#warn').innerHTML = '<div class="err">Pick at least one kind of place.</div>'; st.stops = []; draw(); return; }
+      if (st.when.mode === 'day' && !st.when.date) { $('#warn').innerHTML = '<div class="err">Pick the day you are going.</div>'; return; }
+      const mine = ++st.seq;
       st.busy = true; $('#go').disabled = true; $('#reroll').disabled = true;
+      const base = { p_lat: st.start.lat, p_lng: st.start.lng, p_max_miles: st.miles, p_yes_within_days: st.yesDays, ...tripTime() };
       try {
-        st.stops = await API.placesNear({ p_lat: st.start.lat, p_lng: st.start.lng, p_count: st.count,
-          p_must_visit: st.must.map((m) => m.place_id), p_skip: st.skip, p_place_group_ids: [...st.groups] });
+        const [stops, counts] = await Promise.all([
+          API.placesNear({ ...base, p_count: st.count, p_must_visit: st.must.map((m) => m.place_id), p_skip: st.skip,
+            p_place_group_ids: allGroups(), p_yes_only_group_ids: yesGroups() }),
+          API.groupCounts(base),
+        ]);
+        if (mine !== st.seq) return;   // a newer request is on its way; ignore this one
+        st.stops = stops; st.counts = Object.fromEntries(counts.map((c) => [c.place_group_id, c]));
         $('#warn').innerHTML = st.stops.length < st.count
-          ? `<div class="err">Only ${st.stops.length} ${st.stops.length === 1 ? 'place matches' : 'places match'} these kinds of places nearby. Pick more kinds, or move the start.</div>` : '';
-      } catch (e) { $('#warn').innerHTML = `<div class="err">${esc(plain(e))}</div>`; st.stops = []; }
-      st.busy = false; draw(fit);
+          ? `<div class="err">Only ${st.stops.length} ${st.stops.length === 1 ? 'place matches' : 'places match'} within ${st.miles} ${st.miles === 1 ? 'mile' : 'miles'}. Go farther, pick more kinds of places, or move the start.</div>` : '';
+      } catch (e) { if (mine !== st.seq) return; $('#warn').innerHTML = `<div class="err">${esc(plain(e))}</div>`; st.stops = []; }
+      st.busy = false; drawGroups(); draw(fit);
     }
 
+    const fmtDay = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const ageDays = (d) => Math.round((Date.now() - new Date(d + 'T12:00:00').getTime()) / 86400000);
+    function tags(s) {
+      let h = '';
+      if (s.must_visit) h += '<div class="tag">&#9733; Must visit</div>';
+      if (s.said_yes_on) h += `<div class="tag ${s.said_yes_to_a_visit ? (ageDays(s.said_yes_on) <= 30 ? 'yes' : 'old') : 'old'}">Said yes ${fmtDay(s.said_yes_on)}${s.best_times && !(s.flag || '').startsWith('Best times') ? ' · ' + esc(s.best_times) : ''}</div>`;
+      // "Not called yet" only matters for places that are usually better to call first.
+      const walkinGroup = walkin.some((g) => g.place_group_name === s.place_group_name);
+      if (s.flag && !(walkinGroup && s.flag.startsWith('Not called yet'))) h += `<div class="tag flag">${esc(s.flag)}</div>`;
+      if (s.visit_time_notes) h += `<div class="tag note">${esc(s.visit_time_notes)}</div>`;
+      return h;
+    }
     function draw(fit = false) {
       layer.clearLayers();
       const pts = st.start ? [[st.start.lat, st.start.lng]] : [];
@@ -202,8 +289,7 @@ const SCREENS = {
       if (pts.length > 1) window.L.polyline(pts, { color: '#534AB7', weight: 3, opacity: .7, dashArray: '6 6' }).addTo(layer);
       if (fit && pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 16, animate: false });
       $('#stops').innerHTML = st.stops.map((s, i) => `<div class="stop ${s.must_visit ? 'must' : ''}"><div class="n">${i + 1}</div>
-        <div class="t"><div class="name">${esc(s.place_name)}</div><div class="kind">${esc(s.place_type_name)} · ${Number(s.miles_from_start).toFixed(1)} mi</div>
-        ${s.must_visit ? '<div class="tag">&#9733; Must visit</div>' : ''}${s.said_yes_to_a_visit ? '<div class="tag yes">Said yes to a visit</div>' : ''}</div>
+        <div class="t"><div class="name">${esc(s.place_name)}</div><div class="kind">${esc(s.place_type_name)} · ${Number(s.miles_from_start).toFixed(1)} mi</div>${tags(s)}</div>
         <button class="iconbtn ${s.must_visit ? 'on' : ''}" data-star="${s.place_id}" aria-label="${s.must_visit ? 'No longer a must visit' : 'Make a must visit'}">${s.must_visit ? '&#9733;' : '&#9734;'}</button>
         <button class="iconbtn x" data-x="${s.place_id}" aria-label="Take off this route">&#215;</button></div>`).join('');
       $('#go').disabled = !st.stops.length || st.busy;
@@ -239,11 +325,13 @@ const SCREENS = {
         refresh();
       }
     };
-    $$('[data-g]').forEach((b) => b.onclick = () => {
-      const id = +b.dataset.g;
-      if (st.groups.has(id)) st.groups.delete(id); else st.groups.add(id);
-      b.setAttribute('aria-pressed', st.groups.has(id));
-      store.set('groups', [...st.groups]); st.skip = []; refresh();
+    $$('#miles .chip').forEach((b) => b.onclick = () => {
+      st.miles = +b.dataset.m; store.set('miles', st.miles);
+      $$('#miles .chip').forEach((c) => c.setAttribute('aria-pressed', c === b)); refresh(true);
+    });
+    $$('#yesdays .chip').forEach((b) => b.onclick = () => {
+      st.yesDays = +b.dataset.d; store.set('yesdays', st.yesDays);
+      $$('#yesdays .chip').forEach((c) => c.setAttribute('aria-pressed', c === b)); refresh();
     });
     const setCount = (n) => { st.count = Math.max(1, Math.min(50, n)); $('#count').textContent = st.count; store.set('count', st.count); refresh(); };
     $('#minus').onclick = () => setCount(st.count - 1);
@@ -254,6 +342,52 @@ const SCREENS = {
       st.undo.push({ text: 'You asked for another route.', revert: () => { st.skip = before; } });
       refresh(true);
     };
+
+    // Starting point: our own places first, then street addresses from OpenStreetMap.
+    const findStart = async () => {
+      const q = $('#addr').value.trim();
+      if (q.length < 3) { $('#addrres').innerHTML = '<div class="small err-text">Type a street address with the city, or a place name.</div>'; return; }
+      $('#addrres').innerHTML = '<div class="small">Searching…</div>';
+      const [ours, addrs] = await Promise.allSettled([API.searchPlaces(q), API.geocode(q)]);
+      const o = ours.status === 'fulfilled' ? ours.value : [];
+      const a = addrs.status === 'fulfilled' ? addrs.value : [];
+      let h = '';
+      if (o.length) h += '<div class="small" style="font-weight: 600; margin-top: 8px">From our list</div>' + o.slice(0, 4).map((r) =>
+        `<button class="pick" data-place="${r.place_id}" data-label="${esc(r.place_name)}">${esc(r.place_name)}<small>${esc([r.street_address, r.city].filter(Boolean).join(', ') || 'No address yet')}</small></button>`).join('');
+      if (a.length) h += '<div class="small" style="font-weight: 600; margin-top: 8px">Street addresses</div>' + a.slice(0, 4).map((r) =>
+        `<button class="pick" data-lat="${r.lat}" data-lng="${r.lng}" data-label="${esc(r.label)}">${esc(r.label)}</button>`).join('');
+      if (!h) h = addrs.status === 'rejected'
+        ? '<div class="small err-text">The address lookup is not answering. Check your connection, or tap the map where you are starting.</div>'
+        : '<div class="small err-text">Nothing matched. Check the spelling, add the city and ZIP, or tap the map where you are starting.</div>';
+      $('#addrres').innerHTML = h;
+    };
+    $('#addrfind').onclick = findStart;
+    $('#addr').onkeydown = (e) => { if (e.key === 'Enter') findStart(); };
+    $('#addrres').onclick = async (e) => {
+      const b = e.target.closest('.pick'); if (!b) return;
+      chosen = true;
+      let lat = +b.dataset.lat, lng = +b.dataset.lng;
+      if (b.dataset.place) {
+        // A place from our list: its map point comes from the route function, by making it the only must visit.
+        try {
+          const r = await API.placesNear({ p_lat: 33.749, p_lng: -84.388, p_count: 1, p_must_visit: [+b.dataset.place], p_max_miles: 0.1 });
+          const hit = r.find((x) => x.place_id === +b.dataset.place);
+          if (!hit) { $('#addrres').innerHTML = '<div class="small err-text">That place has no map point yet. Try its street address.</div>'; return; }
+          lat = hit.latitude; lng = hit.longitude;
+        } catch (err) { $('#addrres').innerHTML = `<div class="err">${esc(plain(err))}</div>`; return; }
+      }
+      $('#addrres').innerHTML = ''; $('#addr').value = b.dataset.label;
+      setStart(lat, lng, b.dataset.label);
+    };
+    $('#useloc').onclick = () => {
+      if (!navigator.geolocation) { $('#startmsg').textContent = 'This phone does not share its location. Type an address or tap the map.'; return; }
+      $('#startmsg').textContent = 'Finding your location…';
+      navigator.geolocation.getCurrentPosition(
+        (p) => { chosen = true; setStart(p.coords.latitude, p.coords.longitude, 'your location'); },
+        () => { $('#startmsg').textContent = 'Your location is not available. Type an address or tap the map.'; },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+    };
+
     const find = async () => {
       const q = $('#q').value.trim();
       if (q.length < 2) { $('#results').innerHTML = '<div class="small">Type at least 2 letters.</div>'; return; }
@@ -280,20 +414,24 @@ const SCREENS = {
       $('#go').disabled = true;
       try {
         const id = await API.startRoute({ p_place_ids: st.stops.map((s) => s.place_id), p_must_visit: st.stops.filter((s) => s.must_visit).map((s) => s.place_id),
-          p_start_lat: st.start.lat, p_start_lng: st.start.lng, p_place_group_ids: [...st.groups] });
+          p_start_lat: st.start.lat, p_start_lng: st.start.lng, p_place_group_ids: [...allGroups(), ...yesGroups()] });
+        // Keep each stop's flags and best times for the visit screen.
+        store.set('stopinfo', Object.fromEntries(st.stops.map((s) => [s.place_id, { flag: walkin.some((g) => g.place_group_name === s.place_group_name) && (s.flag || '').startsWith('Not called yet') ? null : s.flag, best_times: s.best_times, said_yes_on: s.said_yes_on, visit_time_notes: s.visit_time_notes }])));
         store.set('route', id); store.set('skipped', []);
         go('visit');
       } catch (e) { $('#go').disabled = false; toast(plain(e), 4000); }
     };
 
-    // Start from the phone's location if allowed, otherwise from where the person taps.
-    if (st.start) { setStart(st.start.lat, st.start.lng, 'Starting from your last spot. Tap the map to move the start.'); }
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (p) => !tapped && setStart(p.coords.latitude, p.coords.longitude, 'Starting from your location. Tap the map to start somewhere else.'),
-        () => { if (!st.start) $('#startmsg').textContent = 'Your location is not available. Tap the map where you want to start.'; },
+    drawWhen(); drawGroups();
+    if (st.start) { $('#addr').value = st.start.label && st.start.label !== 'your location' && st.start.label !== 'the spot you tapped on the map' ? st.start.label : ''; setStart(st.start.lat, st.start.lng, st.start.label || 'your last starting point'); }
+    else {
+      $('#startmsg').textContent = 'Finding your location…';
+      if (navigator.geolocation) navigator.geolocation.getCurrentPosition(
+        (p) => !chosen && setStart(p.coords.latitude, p.coords.longitude, 'your location'),
+        () => { if (!chosen) $('#startmsg').textContent = 'Type where you are starting, or tap the map.'; },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
-    } else if (!st.start) $('#startmsg').textContent = 'Tap the map where you want to start.';
+      else $('#startmsg').textContent = 'Type where you are starting, or tap the map.';
+    }
   },
 
   // ---------- Visiting each stop ----------
@@ -312,11 +450,13 @@ const SCREENS = {
     if (!cur) return finish(routeId, visited.size, stops.length);
     const k = stops.indexOf(cur) + 1, p = cur.place || {}, t = p.place_type || {};
     const walk = t.place_group && t.place_group.good_for_walk_ins;
-    const ans = {};   // commitment_id -> commitment_answer_id
+    const info = (store.get('stopinfo', {}) || {})[cur.place_id] || {};   // flags and best times from the route planner
     app.innerHTML = topbar(`Stop ${k} of ${stops.length}`, { count: `${visited.size} visited`, right: '<button class="link" id="end">End route</button>' }) + `<div class="body" style="gap: 16px">
       <div><div style="font-size: 20px; font-weight: 600">${esc(p.place_name)}</div>
         <div class="hint">${esc([p.street_address, p.city].filter(Boolean).join(', ') || 'No address yet')}${t.place_type_name ? ' · ' + esc(t.place_type_name) : ''} · ${walk ? 'Walk-in' : 'Usually better to call first'}</div>
-        ${cur.must_visit ? '<div class="small" style="font-weight: 600; color: #7A5200">&#9733; Must visit</div>' : ''}</div>
+        ${cur.must_visit ? '<div class="small" style="font-weight: 600; color: #7A5200">&#9733; Must visit</div>' : ''}
+        ${info.flag ? `<div class="tag flag">${esc(info.flag)}</div>` : ''}${info.best_times && !(info.flag || '').startsWith('Best times') ? `<div class="tag yes">Best times: ${esc(info.best_times)}</div>` : ''}
+        ${info.visit_time_notes ? `<div class="tag note">${esc(info.visit_time_notes)}</div>` : ''}</div>
       <button class="mic" id="mic">${MIC}<span>Tap and say what happened</span></button>
       <textarea id="dict" class="field" placeholder="What you said shows up here. You can also type, or use the microphone on your keyboard."></textarea>
       <div class="small" style="margin-top: -8px">This version does not fill in the answers below from what you say yet. Tap the answers too.</div>
@@ -330,6 +470,13 @@ const SCREENS = {
       <div><div class="label">What did you leave behind?</div><input id="left" class="field" placeholder="Flyer, poster, sign-up sheet"></div>
       <div><div class="label">When should someone come back?</div><div class="chips" id="back">${['This week', 'Next week', 'Later', 'No need'].map((x) => chip(x, false, `data-v="${x}"`)).join('')}</div></div>
       <div><div class="label">Follow up by</div><input id="follow" class="field" type="date"><div class="small">A date, if someone should follow up.</div></div>
+      <div><div class="label">When are they open to a visit?</div><div class="small">Tap every time that works for them. Skip this if it did not come up.</div>
+        <div class="slotgrid" id="slots"><span></span><b>Morning</b><b>Afternoon</b><b>Evening</b>
+          ${['wkday', 'wkend'].map((d) => `<b>${d === 'wkday' ? 'Weekdays' : 'Weekends'}</b>` + ['morning', 'afternoon', 'evening'].map((p) => `<button type="button" class="slot" data-slot="${d}-${p}" aria-pressed="false" aria-label="${d === 'wkday' ? 'Weekday' : 'Weekend'} ${p}s"></button>`).join('')).join('')}</div>
+        <div id="exact"></div><button type="button" class="linkbtn" id="addexact">+ Add a specific day and time</button>
+        <input id="timenotes" class="field" placeholder="Notes about visit times, such as: closed the last Wednesday of the month" style="margin-top: 8px">
+        <div class="label" style="margin-top: 12px">Appointment, if one was set</div>
+        <div style="display: flex; gap: 8px"><input id="apptday" class="field" type="date" style="flex: 1; min-width: 0"><input id="appttime" class="field" type="time" style="flex: 1; min-width: 0"></div></div>
       <div><div class="label">General notes</div><textarea id="notes" class="field" placeholder="Anything else about this visit"></textarea></div>
       <div id="msg"></div>
       <button class="btn" id="save">${k === stops.length ? 'Save and finish the route' : 'Save and go to next stop'}</button>
@@ -343,7 +490,7 @@ const SCREENS = {
       b.setAttribute('aria-pressed', was ? 'false' : 'true');
     });
     ['#role', '#outcome', '#back'].forEach((s) => single($(s)));
-    $$('[data-c]').forEach(single);
+    $$('.commit [data-c]').forEach(single);
     const picked = (box) => { const b = $('.chip[aria-pressed="true"]', box); return b ? b.dataset.v : null; };
 
     // Speech to text, where the phone's browser supports it.
@@ -361,6 +508,30 @@ const SCREENS = {
       rec.start(); $('#mic').classList.add('on'); $('#mic span').textContent = 'Listening… tap to stop';
     };
 
+    // Availability: the grid fills whole time blocks; exact rows hold one day and time range each.
+    const SLOT = { morning: ['08:00', '12:00'], afternoon: ['12:00', '17:00'], evening: ['17:00', '20:00'] };
+    const DAYS = { wkday: [1, 2, 3, 4, 5], wkend: [0, 6] };
+    $('#slots').onclick = (e) => { const b = e.target.closest('.slot'); if (b) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); };
+    const DAYNAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    $('#addexact').onclick = () => {
+      const row = document.createElement('div'); row.className = 'exact';
+      row.innerHTML = `<select class="field" aria-label="Day">${DAYNAMES.map((d, i) => `<option value="${i}">${d}</option>`).join('')}</select>
+        <input class="field" type="time" value="10:00" aria-label="From"><span>to</span><input class="field" type="time" value="13:00" aria-label="Until">
+        <button type="button" class="iconbtn x" aria-label="Remove this time">&#215;</button>`;
+      row.querySelector('.x').onclick = () => row.remove();
+      $('#exact').appendChild(row);
+    };
+    function windows() {
+      const out = [];
+      $$('.slot[aria-pressed="true"]').forEach((b) => { const [d, p] = b.dataset.slot.split('-'); DAYS[d].forEach((day) => out.push({ day_of_week: day, starts_at: SLOT[p][0], ends_at: SLOT[p][1] })); });
+      for (const r of $$('#exact .exact')) {
+        const [sel, from, to] = [r.querySelector('select'), ...r.querySelectorAll('input')];
+        if (!from.value || !to.value || to.value <= from.value) return null;
+        out.push({ day_of_week: +sel.value, starts_at: from.value, ends_at: to.value });
+      }
+      return out;
+    }
+
     $('#end').onclick = async () => {
       if (!(await confirmBox('End the route early?', 'Visits you logged are saved. Stops you did not reach are not marked as visited.', 'End the route', 'Keep going'))) return;
       try { await API.endRoute({ p_planned_route_id: routeId, p_ended_early: true }); } catch (e) { return toast(plain(e), 4000); }
@@ -371,7 +542,11 @@ const SCREENS = {
     $('#save').onclick = async () => {
       const outcome = picked($('#outcome'));
       if (!outcome) { $('#msg').innerHTML = '<div class="err">Tap what happened before saving.</div>'; $('#outcome').scrollIntoView({ block: 'center' }); return; }
-      const commitments = $$('[data-c]').map((box) => ({ commitment_id: +box.dataset.c, commitment_answer_id: picked(box) && +picked(box) })).filter((c) => c.commitment_answer_id);
+      const wins = windows();
+      if (!wins) { $('#msg').innerHTML = '<div class="err">Each specific time needs an end time later than its start time.</div>'; return; }
+      if ($('#appttime').value && !$('#apptday').value) { $('#msg').innerHTML = '<div class="err">Add the appointment day, or clear the time.</div>'; return; }
+      const appt = $('#apptday').value ? new Date(`${$('#apptday').value}T${$('#appttime').value || '09:00'}`).toISOString() : null;
+      const commitments = $$('.commit [data-c]').map((box) => ({ commitment_id: +box.dataset.c, commitment_answer_id: picked(box) && +picked(box) })).filter((c) => c.commitment_answer_id);
       $('#save').disabled = true; $('#msg').innerHTML = '';
       try {
         let contact = null;
@@ -379,7 +554,8 @@ const SCREENS = {
         if (cname) contact = await API.addContact({ p_place: cur.place_id, p_name: cname, p_person_role_id: picked($('#role')) ? +picked($('#role')) : null });
         await API.logVisit({ p_place_id: cur.place_id, p_visit_outcome_id: +outcome, p_planned_route_stop_id: cur.planned_route_stop_id, p_commitments: commitments,
           p_left_behind: $('#left').value.trim() || null, p_when_to_come_back: picked($('#back')), p_visit_notes: $('#notes').value.trim() || null,
-          p_visit_dictation: $('#dict').value.trim() || null, p_follow_up_by: $('#follow').value || null, p_person_id_contact: contact });
+          p_visit_dictation: $('#dict').value.trim() || null, p_follow_up_by: $('#follow').value || null, p_person_id_contact: contact,
+          p_windows: wins, p_visit_time_notes: $('#timenotes').value.trim() || null, p_appointment_at: appt });
       } catch (e) {
         if (!/already has a visit saved/i.test(e.message)) { $('#save').disabled = false; $('#msg').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
       }

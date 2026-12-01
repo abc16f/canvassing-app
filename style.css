@@ -9,7 +9,7 @@
 html, body { margin: 0; background: #FFFFFF; color: var(--ink); font-family: Inter, system-ui, -apple-system, sans-serif; font-size: 15px; }
 a { color: var(--acc); }
 input, textarea, select, button { font: inherit; color: var(--ink); }
-input, textarea { background: #FFFFFF; }
+input, textarea, select { background: #FFFFFF; }
 input::placeholder, textarea::placeholder { color: #8A8A94; }
 #app { max-width: 520px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; }
 
@@ -103,3 +103,41 @@ textarea.field { height: 88px; padding: 10px 12px; resize: vertical; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 3000; background: var(--ink); color: #FFFFFF; padding: 10px 16px;
   border-radius: 10px; font-size: 14px; display: none; max-width: 90vw; }
 .loading { padding: 40px 20px; text-align: center; color: var(--muted); }
+
+/* Starting point card: the first thing on the route planner. */
+.startcard { margin: 12px 16px; padding: 14px; border: 2px solid var(--acc); border-radius: 14px; background: var(--acc-bg); }
+.btn-sm.solid { background: var(--acc); color: #FFFFFF; }
+.linkbtn { border: none; background: none; padding: 8px 0 0; color: var(--acc); font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.err-text { color: var(--red-tx); font-weight: 600; margin-top: 6px; }
+.pick { display: block; width: 100%; text-align: left; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #FFFFFF; font-size: 14px; cursor: pointer; }
+.pick small { display: block; font-size: 12px; color: var(--muted); }
+
+/* Chips with a second line of counts, and the three call-first states. */
+.chip small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+.chip:has(small) { flex-direction: column; align-items: flex-start; padding: 6px 14px; border-radius: 14px; }
+.chip:has(small)::before { display: none; }
+.chip.tri.s1 { border-color: var(--acc); background: var(--acc-bg); color: var(--acc); font-weight: 600; }
+.chip.tri.s2 { border-color: var(--acc); background: var(--acc); color: #FFFFFF; font-weight: 600; }
+.chip.tri.s2 small { color: #E4E1FA; }
+.chip[aria-pressed="true"]:has(small) small { color: var(--acc); }
+.chip.tri.s2[aria-pressed="true"] small { color: #E4E1FA; }
+.chip:disabled:not(.soon) { opacity: .4; cursor: default; }
+
+/* Tags under each stop. */
+.stop .tag.old { color: #854F0B; }
+.tag { font-size: 12px; font-weight: 600; color: var(--star-tx); margin-top: 2px; }
+.tag.yes { color: var(--green); }
+.tag.flag { color: var(--red-tx); }
+.tag.note { color: var(--muted); font-weight: 400; font-style: italic; }
+
+/* Open-hours grid on the visit screen. */
+.slotgrid { display: grid; grid-template-columns: 76px 1fr 1fr 1fr; gap: 6px; align-items: center; margin-top: 8px; }
+.slotgrid b { font-size: 12px; font-weight: 600; color: var(--muted); text-align: center; }
+.slotgrid b:nth-child(4n+1) { text-align: left; }
+.slot { height: 44px; border-radius: 10px; border: 1px solid var(--line); background: #FFFFFF; cursor: pointer; }
+.slot[aria-pressed="true"] { background: var(--acc); border-color: var(--acc); }
+.slot[aria-pressed="true"]::after { content: "\2713"; color: #FFFFFF; font-weight: 600; }
+.exact { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 6px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--fill); }
+.exact select { grid-column: 1 / -1; }
+.exact .field { padding: 0 6px; font-size: 14px; }
+.exact span { font-size: 13px; color: var(--muted); }
