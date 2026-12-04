@@ -868,8 +868,11 @@ const SCREENS = {
     const LK = await lookups();
     const head = `<div><div style="font-size: 20px; font-weight: 600">${esc(p.place_name)}</div>
       <div class="hint">${esc([p.street_address, p.city].filter(Boolean).join(', ') || 'No address yet')}${p.place_type_name ? ' · ' + esc(p.place_type_name) : ''}</div>
-      ${CTX.mode === 'call' && p.place_phone ? `<a class="callnow" href="tel:${esc(p.place_phone.replace(/[^0-9+]/g, ''))}">Call ${esc(p.place_phone)}</a>` : ''}
-      ${p.needs_check ? '<div class="small">New place, not checked yet.</div>' : ''}</div>`;
+      ${CTX.mode === 'call' ? (p.place_phone ? `<div class="phonebox"><span class="phonenum" id="phonenum">${esc(p.place_phone)}</span>
+          <button type="button" class="btn-sm" id="copyphone">Copy</button>
+          <a class="callnow" href="tel:${esc(p.place_phone.replace(/[^0-9+]/g, ''))}">Call</a></div>`
+        : '<div class="small" style="margin-top: 8px">No phone number on file for this place.</div>') : ''}
+      ${p.needs_check ? '<div class="small" style="margin-top: 6px">New place, not checked yet.</div>' : ''}</div>`;
     let fields;
     if (CTX.mode === 'visit') fields = visitFieldsHTML(LK);
     else if (CTX.mode === 'call') fields = `${micHTML('how the call went')}${contactHTML(LK)}${answerFieldsHTML()}
@@ -880,6 +883,14 @@ const SCREENS = {
       <div><div class="label">Message notes</div><textarea id="notes" class="field" placeholder="What you sent, or what they wrote back"></textarea></div>`;
     app.innerHTML = topbar(m.verb, { back: 'pick' }) + `<div class="body" style="gap: 16px">${head}${fields}<div id="msg"></div><button class="btn" id="save">Save this ${m.noun}</button></div>`;
 
+    // Copies the phone number, for volunteers who call from another phone or app.
+    if ($('#copyphone')) $('#copyphone').onclick = async () => {
+      const num = p.place_phone;
+      try { await navigator.clipboard.writeText(num); }
+      catch (e) { const r = document.createRange(); r.selectNodeContents($('#phonenum')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand('copy'); }
+      $('#copyphone').textContent = 'Copied'; toast(`Copied ${num}`);
+      setTimeout(() => { if ($('#copyphone')) $('#copyphone').textContent = 'Copy'; }, 2000);
+    };
     let collect;
     if (CTX.mode === 'visit') collect = wireVisitFields();
     else {

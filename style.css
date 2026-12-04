@@ -172,3 +172,8 @@ details.more > div + div { margin-top: 16px; }
 .ai { box-shadow: 0 0 0 2px #EF9F27 !important; }
 .field.ai { border-color: #EF9F27; }
 #fillai:disabled { opacity: .5; }
+
+/* The place's phone number, big at the top of the call form, with Copy and Call. */
+.phonebox { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #FFFFFF; }
+.phonenum { flex: 1; min-width: 0; font-size: 22px; font-weight: 600; letter-spacing: .5px; user-select: all; }
+.phonebox .callnow { margin-top: 0; padding: 9px 16px; }
