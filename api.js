@@ -85,6 +85,8 @@ window.API = (() => {
       });
     },
 
+    setPlacePhone: (a) => rpc('set_place_phone', a),
+
     // Sends the spoken note to the fill-answers server function, which asks Claude Haiku to read it.
     async fillAnswers(body) {
       const { data, error } = await sb.functions.invoke('fill-answers', { body });
