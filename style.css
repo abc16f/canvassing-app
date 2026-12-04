@@ -190,3 +190,13 @@ details.grp[open] summary::before { transform: rotate(45deg); }
 details.grp .grpcount { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--muted); background: var(--fill); border-radius: 999px; padding: 2px 9px; }
 details.grp .placerow { padding-left: 22px; }
 details.grp .placerow:last-child { border-bottom: none; }
+
+/* Message form contact card: email, contact form, phone for texts, website. */
+.contactcard { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #FFFFFF; }
+.contactcard .clabel { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.contactcard .cline { display: flex; align-items: center; gap: 8px; }
+.contactcard .cval { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; user-select: all; }
+.contactcard .cline .btn-sm { flex: 1; display: inline-flex; align-items: center; justify-content: center; }
+.contactcard .cline input + .btn-sm { flex: none; }
+.contactcard .btn-sm.go { background: var(--green); border-color: var(--green); color: #FFFFFF; text-decoration: none; white-space: nowrap; }
+.contactcard > .crow + .crow { padding-top: 12px; border-top: 1px solid var(--line); }

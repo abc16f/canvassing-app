@@ -325,6 +325,57 @@ function wirePhone(p) {
   }
 }
 
+// The message form's contact card: email, contact form, phone for texts, and website.
+// Each has Copy and a button that opens it; a blank one gets a box to add it (blanks only).
+const CONTACT = {
+  email: { label: 'Email', field: 'place_email', type: 'email', ph: 'info@example.org', open: (v) => `mailto:${v}`, go: 'Write email', sent: 'Email' },
+  contact_form: { label: 'Contact form', field: 'place_contact_form_url', type: 'url', ph: 'https://example.org/contact', open: (v) => v, go: 'Open form', sent: 'Web form',
+    hint: 'If their website has a contact page, paste its address.' },
+  phone: { label: 'Phone, for texts', field: 'place_phone', type: 'tel', ph: '404-555-0123', open: (v) => `sms:${v.replace(/[^0-9+]/g, '')}`, go: 'Text', sent: 'Text' },
+};
+function contactCardHTML(p) {
+  const q = (what) => encodeURIComponent([p.place_name, p.street_address, p.city, what].filter(Boolean).join(' '));
+  const row = (k) => {
+    const c = CONTACT[k], v = p[c.field];
+    if (v) return `<div class="crow"><div class="clabel">${c.label}</div><div class="cval" data-val="${k}">${esc(v)}</div>
+      <div class="cline" style="margin-top: 8px"><button type="button" class="btn-sm" data-copy="${k}">Copy</button>
+      <a class="btn-sm go" data-sent="${c.sent}" href="${esc(c.open(v))}"${k === 'contact_form' ? ' target="_blank" rel="noopener"' : ''}>${c.go}</a></div></div>`;
+    return `<div class="crow"><div class="clabel">${c.label}</div>${c.hint ? `<div class="small">${c.hint}</div>` : ''}
+      <div class="cline"><input class="field" type="${c.type}" data-new="${k}" placeholder="${c.ph}" autocomplete="off" style="flex: 1; min-width: 0">
+      <button type="button" class="btn-sm" data-add="${k}">Add</button></div><div data-msg="${k}"></div></div>`;
+  };
+  const missing = !p.place_email || !p.place_contact_form_url;
+  return `<div class="contactcard">${row('email')}${row('contact_form')}${row('phone')}
+    ${p.place_website ? `<div class="crow"><div class="clabel">Website</div><a href="${esc(/^https?:/i.test(p.place_website) ? p.place_website : 'https://' + p.place_website)}" target="_blank" rel="noopener">${esc(p.place_website)}</a></div>` : ''}
+    ${missing ? `<div class="small">Missing something? <a href="https://www.google.com/search?q=${q('email contact')}" target="_blank" rel="noopener">Look it up on the web</a>, then add it above.</div>` : ''}</div>`;
+}
+function wireContactCard(p) {
+  const card = $('.contactcard'); if (!card) return;
+  card.onclick = async (e) => {
+    const copy = e.target.closest('[data-copy]'), add = e.target.closest('[data-add]'), go = e.target.closest('[data-sent]');
+    if (copy) {
+      const v = p[CONTACT[copy.dataset.copy].field];
+      try { await navigator.clipboard.writeText(v); } catch (err) { const r = document.createRange(); r.selectNodeContents($(`[data-val="${copy.dataset.copy}"]`)); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); }
+      copy.textContent = 'Copied'; toast(`Copied ${v}`); setTimeout(() => { copy.textContent = 'Copy'; }, 2000);
+    }
+    if (go && $('#mtype') && picked($('#mtype')) === null) {
+      // Opening the email, text, or form also answers "How was it sent?"
+      const c = $$('#mtype .chip').find((x) => x.textContent.trim() === go.dataset.sent);
+      if (c) c.setAttribute('aria-pressed', 'true');
+    }
+    if (add) {
+      const k = add.dataset.add, box = $(`[data-new="${k}"]`), msg = $(`[data-msg="${k}"]`);
+      add.disabled = true;
+      try {
+        p[CONTACT[k].field] = k === 'phone' ? await API.setPlacePhone({ p_place_id: p.place_id, p_place_phone: box.value })
+          : await API.setPlaceContact({ p_place_id: p.place_id, p_kind: k, p_value: box.value });
+        card.outerHTML = contactCardHTML(p); wireContactCard(p); toast(`${CONTACT[k].label.replace(', for texts', '')} saved for everyone.`);
+      } catch (err) { add.disabled = false; msg.innerHTML = `<div class="err" style="margin-top: 6px">${esc(plain(err))}</div>`; }
+    }
+  };
+  card.onkeydown = (e) => { if (e.key === 'Enter' && e.target.dataset.new) $(`[data-add="${e.target.dataset.new}"]`).click(); };
+}
+
 const SCREENS = {
   // ---------- Getting in ----------
   code(msg = '') {
@@ -948,6 +999,8 @@ const SCREENS = {
     const p = CTX.place, m = MODE[CTX.mode];
     if (!p) return go('start');
     const LK = await lookups();
+    // The place's current phone, email, website, and contact form, in case someone added one.
+    try { Object.assign(p, await API.placeContact(p.place_id)); } catch (e) { /* the form still works with what we have */ }
     const head = `<div><div style="font-size: 20px; font-weight: 600">${esc(p.place_name)}</div>
       <div class="hint">${esc([p.street_address, p.city].filter(Boolean).join(', ') || 'No address yet')}${p.place_type_name ? ' · ' + esc(p.place_type_name) : ''}</div>
       ${CTX.mode === 'call' ? `<div id="phonearea">${phoneHTML(p)}</div>` : ''}
@@ -956,13 +1009,14 @@ const SCREENS = {
     if (CTX.mode === 'visit') fields = visitFieldsHTML(LK);
     else if (CTX.mode === 'call') fields = `${micHTML('how the call went')}${contactHTML(LK)}${answerFieldsHTML()}
       <div><div class="label">Call notes</div><textarea id="notes" class="field" placeholder="Anything else from the call"></textarea></div>`;
-    else fields = `<div><div class="label">How was it sent?</div><div class="chips" id="mtype">${LK.msgTypes.map((t) => chip(t.message_type_name, false, `data-v="${t.message_type_id}"`)).join('')}</div></div>
+    else fields = `${contactCardHTML(p)}<div><div class="label">How was it sent?</div><div class="chips" id="mtype">${LK.msgTypes.map((t) => chip(t.message_type_name, false, `data-v="${t.message_type_id}"`)).join('')}</div></div>
       <div><div class="label">Did they reply?</div><div class="chips" id="reply">${chip('Yes', false, 'data-v="1"')}${chip('Not yet', true, 'data-v="0"')}</div></div>
       <div id="replyparts" hidden>${micHTML('what they said')}${contactHTML(LK)}${answerFieldsHTML()}</div>
       <div><div class="label">Message notes</div><textarea id="notes" class="field" placeholder="What you sent, or what they wrote back"></textarea></div>`;
     app.innerHTML = topbar(m.verb, { back: 'pick' }) + `<div class="body" style="gap: 16px">${head}${fields}<div id="msg"></div><button class="btn" id="save">Save this ${m.noun}</button></div>`;
 
     if ($('#phonearea')) wirePhone(p);
+    wireContactCard(p);
     let collect;
     if (CTX.mode === 'visit') collect = wireVisitFields();
     else {

@@ -86,6 +86,9 @@ window.API = (() => {
     },
 
     setPlacePhone: (a) => rpc('set_place_phone', a),
+    setPlaceContact: (a) => rpc('set_place_contact', a),
+    // Current contact details for one place.
+    placeContact: (id) => run(sb.from('place').select('place_phone, place_email, place_website, place_contact_form_url').eq('place_id', id).single()),
 
     // Sends the spoken note to the fill-answers server function, which asks Claude Haiku to read it.
     async fillAnswers(body) {
