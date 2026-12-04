@@ -695,7 +695,8 @@ const SCREENS = {
     const LK = await lookups();
     const groups = LK.groups.filter((g) => g.place_group_name !== 'Houses');
     app.innerHTML = topbar('Add a place', { back: 'pick' }) + `<div class="body" style="gap: 16px">
-      <div><div class="label">Name of the place</div><input id="pname" class="field" placeholder="As it appears on the sign" autocomplete="off" value="${esc(CTX.newName || '')}"></div>
+      <div><div class="label">Name of the place</div><input id="pname" class="field" placeholder="As it appears on the sign" autocomplete="off" value="${esc(CTX.newName || '')}">
+        <div id="found"></div></div>
       <div><div class="label">What kind of place is it?</div><select id="ptype" class="field"><option value="">Pick one</option>
         ${groups.map((g) => `<optgroup label="${esc(g.place_group_name)}">${LK.types.filter((t) => t.place_group_id === g.place_group_id).map((t) => `<option value="${t.place_type_id}">${esc(t.place_type_name)}</option>`).join('')}</optgroup>`).join('')}<option disabled>House (coming after the beta)</option></select></div>
       <div><div class="label">Where is it?</div><div class="small" id="pinmsg">The pin starts where your phone is. Drag it onto the place, or look up the address.</div>
@@ -729,6 +730,32 @@ const SCREENS = {
         };
       } catch (e) { $('#pres').innerHTML = '<div class="small err-text">The address lookup is not answering. Drag the pin instead.</div>'; }
     };
+    // When the name is filled in, look for it on the map near the pin and offer the matches.
+    let lastName = '';
+    const findName = async () => {
+      if (!$('#pname')) return;   // the volunteer already left this screen
+      const name = $('#pname').value.trim();
+      if (name.length < 3 || name === lastName) return;
+      lastName = name;
+      const at = pin.getLatLng();
+      $('#found').innerHTML = '<div class="small">Looking for it on the map…</div>';
+      try {
+        const r = await API.findOnMap(name, at.lat, at.lng);
+        if (!$('#found') || $('#pname').value.trim() !== name) return;
+        $('#found').innerHTML = r.length ? `<div class="small" style="margin-top: 8px">Found on the map. Tap the right one to move the pin there:</div>`
+          + r.map((x, i) => `<button type="button" class="pick" data-i="${i}">${esc(x.name)}<small>${esc(x.label.split(',').slice(1, 4).join(','))}</small></button>`).join('')
+          : '<div class="small">Not found on the map. Drag the pin onto the place, or look up the address.</div>';
+        $('#found').onclick = (e) => {
+          const b = e.target.closest('.pick'); if (!b) return;
+          const x = r[+b.dataset.i];
+          pin.setLatLng([x.lat, x.lng]); map.setView([x.lat, x.lng], 18);
+          Object.assign(addr, { street: x.street, city: x.city, zip: x.zip });
+          $('#found').innerHTML = `<div class="ok">&#10003; Pin moved to ${esc(x.name)}${x.street ? ', ' + esc(x.street) : ''}</div>`;
+        };
+      } catch (e) { if ($('#found')) $('#found').innerHTML = '<div class="small">The map lookup is not answering. Drag the pin instead.</div>'; }
+    };
+    $('#pname').onchange = findName;
+    if ($('#pname').value.trim()) setTimeout(findName, 600);
     $('#plook').onclick = look;
     $('#paddr').onkeydown = (e) => { if (e.key === 'Enter') look(); };
 
@@ -743,7 +770,7 @@ const SCREENS = {
           const sims = await API.similarPlaces({ p_place_name: name, p_lat: at.lat, p_lng: at.lng });
           if (sims.length) {
             $('#psave').disabled = false;
-            $('#msg').innerHTML = `<div class="card"><b>Is it one of these?</b><div class="small">These places are already on the list, right near your pin or with a similar name.</div>
+            $('#msg').innerHTML = `<div class="card"><b>Is it one of these?</b><div class="small">These places are already on the list, at the same spot or with a similar name.</div>
               ${sims.map((s) => `<button class="pick" data-id="${s.place_id}">${esc(s.place_name)}<small>${esc(s.place_type_name || '')} · ${esc([s.street_address, s.city].filter(Boolean).join(', ') || 'No address yet')} · ${Number(s.miles).toFixed(2)} mi from the pin</small></button>`).join('')}
               <button class="btn sec" id="notdup" style="margin-top: 8px">None of these. Add it as new.</button></div>`;
             $('#msg').scrollIntoView({ block: 'center' });
