@@ -85,6 +85,13 @@ window.API = (() => {
       });
     },
 
+    // Sends the spoken note to the fill-answers server function, which asks Claude Haiku to read it.
+    async fillAnswers(body) {
+      const { data, error } = await sb.functions.invoke('fill-answers', { body });
+      if (error) throw error;
+      return (data && data.answers) || {};
+    },
+
     // Finds places in the database by name, for adding a must visit.
     searchPlaces(text) {
       const safe = text.replace(/[%_\\]/g, (c) => '\\' + c);

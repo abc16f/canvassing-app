@@ -80,7 +80,7 @@ function singleChoice(box) {
   box.addEventListener('click', (e) => {
     const b = e.target.closest('.chip'); if (!b) return;
     const was = b.getAttribute('aria-pressed') === 'true';
-    $$('.chip', box).forEach((c) => c.setAttribute('aria-pressed', 'false'));
+    $$('.chip', box).forEach((c) => { c.setAttribute('aria-pressed', 'false'); c.classList.remove('ai'); });
     b.setAttribute('aria-pressed', was ? 'false' : 'true');
   });
 }
@@ -88,22 +88,80 @@ const picked = (box) => { const b = box && $('.chip[aria-pressed="true"]', box);
 
 const micHTML = (what) => `<button class="mic" id="mic">${MIC}<span>Tap and say ${what}</span></button>
   <textarea id="dict" class="field" placeholder="What you said shows up here. You can also type, or use the microphone on your keyboard."></textarea>
-  <div class="small" style="margin-top: -8px">This version does not fill in the answers below from what you say yet. Tap the answers too.</div>`;
-// Speech to text, where the phone's browser supports it.
-function wireMic(what) {
+  <button type="button" class="btn sec" id="fillai" disabled>Fill in the answers from what I said</button>
+  <div class="small" id="fillmsg" style="margin-top: -8px">When you stop talking, the app fills in the answers below. Check them before saving. Do not say residents' names.</div>`;
+// Speech to text, where the phone's browser supports it. When talking stops, the answers get filled in.
+function wireMic(what, mode) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null;
+  let rec = null, filledFor = '';
+  const fill = async () => {
+    const text = $('#dict').value.trim();
+    if (text.length < 3 || text === filledFor) return;
+    filledFor = text;
+    $('#fillai').disabled = true; $('#fillmsg').textContent = 'Reading what you said…';
+    try {
+      const n = applyAnswers(await API.fillAnswers({ mode, text, options: formOptions() }));
+      if (n && $('#msg')) $('#msg').innerHTML = '';   // clears an old "tap what happened" message
+      $('#fillmsg').innerHTML = n ? `<b>Filled in ${n} answer${n === 1 ? '' : 's'}</b>, marked with an orange ring. Check them before saving.`
+        : 'Nothing below matched what you said. Tap the answers yourself.';
+    } catch (e) { filledFor = ''; $('#fillmsg').textContent = 'The answers could not be filled in right now. Tap them yourself.'; }
+    $('#fillai').disabled = !$('#dict').value.trim();
+  };
+  $('#dict').addEventListener('input', () => { $('#fillai').disabled = !$('#dict').value.trim(); });
+  $('#fillai').onclick = fill;
   $('#mic').onclick = () => {
     if (!SR) { $('#dict').focus(); toast('Tap the microphone on your keyboard to talk.'); return; }
     if (rec) { rec.stop(); return; }
     rec = new SR(); rec.continuous = true; rec.interimResults = false; rec.lang = 'en-US';
     const before = $('#dict').value;
     let said = '';
-    rec.onresult = (ev) => { for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) said += ev.results[i][0].transcript + ' '; $('#dict').value = (before ? before + ' ' : '') + said.trim(); };
-    rec.onend = () => { rec = null; $('#mic').classList.remove('on'); $('#mic span').textContent = `Tap and say ${what}`; };
+    rec.onresult = (ev) => { for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) said += ev.results[i][0].transcript + ' '; $('#dict').value = (before ? before + ' ' : '') + said.trim(); $('#fillai').disabled = false; };
+    rec.onend = () => { rec = null; $('#mic').classList.remove('on'); $('#mic span').textContent = `Tap and say ${what}`; if (said.trim()) fill(); };
     rec.onerror = (ev) => { if (ev.error === 'not-allowed') toast('Allow the microphone for this site, or use the microphone on your keyboard.', 4000); };
     rec.start(); $('#mic').classList.add('on'); $('#mic span').textContent = 'Listening… tap to stop';
   };
+}
+// The choices on screen, sent along so the answers come back in the same words.
+// Typing in a filled box removes its orange ring.
+document.addEventListener('input', (e) => { if (e.target.classList && e.target.classList.contains('ai')) e.target.classList.remove('ai'); });
+const chipTexts = (sel) => $$(`${sel} .chip`).map((c) => c.textContent.trim());
+function formOptions() {
+  const firstCommit = $('.commit [data-c]');
+  return { roles: chipTexts('#role'), outcomes: chipTexts('#outcome'), commitments: $$('.commit > .label').map((l) => l.textContent.trim()),
+    answers: firstCommit ? $$('.chip', firstCommit).map((c) => c.textContent.trim()) : [] };
+}
+// Puts the returned answers on the form. Never changes an answer the volunteer already gave. Returns how many it filled.
+function applyAnswers(a) {
+  let n = 0;
+  const mark = (el) => { el.classList.add('ai'); n++; };
+  const chipIn = (box, label) => {
+    if (!box || label === null || label === undefined || picked(box) !== null) return;
+    const c = $$('.chip', box).find((x) => x.textContent.trim() === String(label));
+    if (c) { c.setAttribute('aria-pressed', 'true'); mark(c); }
+  };
+  const field = (sel, v) => { const el = $(sel); if (el && v && !el.value.trim()) { el.value = v; mark(el); } };
+  const yes = (v) => (v === true ? 'Yes' : v === false ? 'No' : null);
+  field('#cname', a.contact_name); chipIn($('#role'), a.contact_role);
+  chipIn($('#outcome'), a.outcome);
+  (a.commitments || []).forEach((c) => {
+    const box = $$('.commit').find((x) => $('.label', x).textContent.trim() === c.item);
+    chipIn(box && $('[data-c]', box), c.answer);
+  });
+  field('#left', a.left_behind); chipIn($('#back'), a.come_back); field('#follow', a.follow_up_by);
+  chipIn($('#openvisit'), a.open_to_a_visit); chipIn($('#apptreq'), yes(a.appointment_required));
+  chipIn($('#campaign'), yes(a.open_to_a_campaign)); chipIn($('#collab'), yes(a.interested_in_collaborating));
+  if ($('#slots') && !$('.slot[aria-pressed="true"]') && !$('#exact .exact')) {
+    (a.open_slots || []).forEach((k) => { const b = $(`.slot[data-slot="${k}"]`); if (b) { b.setAttribute('aria-pressed', 'true'); mark(b); } });
+    const DAYNAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    (a.exact_times || []).forEach((t) => {
+      if (!DAYNAMES.includes(t.day) || !/^\d\d:\d\d$/.test(t.from || '') || !/^\d\d:\d\d$/.test(t.to || '')) return;
+      $('#addexact').click();
+      const row = $$('#exact .exact').pop(), [from, to] = row.querySelectorAll('input');
+      row.querySelector('select').value = DAYNAMES.indexOf(t.day); from.value = t.from; to.value = t.to; mark(row);
+    });
+  }
+  field('#timenotes', a.time_notes); field('#apptday', a.appointment_date); field('#appttime', a.appointment_time);
+  return n;
 }
 
 const contactHTML = (LK) => `<div><div class="label">Who did you talk to?</div>
@@ -127,7 +185,7 @@ function wireHours() {
   const SLOT = { morning: ['08:00', '12:00'], afternoon: ['12:00', '17:00'], evening: ['17:00', '20:00'] };
   const DAYS = { wkday: [1, 2, 3, 4, 5], wkend: [0, 6] };
   const DAYNAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  $('#slots').onclick = (e) => { const b = e.target.closest('.slot'); if (b) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); };
+  $('#slots').onclick = (e) => { const b = e.target.closest('.slot'); if (b) { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); b.classList.remove('ai'); } };
   $('#addexact').onclick = () => {
     const row = document.createElement('div'); row.className = 'exact';
     row.innerHTML = `<select class="field" aria-label="Day">${DAYNAMES.map((d, i) => `<option value="${i}">${d}</option>`).join('')}</select>
@@ -166,7 +224,7 @@ const visitFieldsHTML = (LK) => `${micHTML('what happened')}${contactHTML(LK)}
 function wireVisitFields() {
   ['#role', '#outcome', '#back'].forEach((s) => singleChoice($(s)));
   $$('.commit [data-c]').forEach(singleChoice);
-  wireMic('what happened');
+  wireMic('what happened', 'visit');
   const hours = wireHours();
   return () => {
     const outcome = picked($('#outcome'));
@@ -188,7 +246,7 @@ const answerFieldsHTML = () => `<div><div class="label">Are they open to a visit
   <div><div class="label">Follow up by</div><input id="follow" class="field" type="date"><div class="small">A date, if someone should follow up.</div></div>`;
 function wireAnswerFields(what) {
   ['#role', '#openvisit', '#apptreq', '#campaign', '#collab'].forEach((s) => singleChoice($(s)));
-  wireMic(what);
+  wireMic(what, CTX.mode);
   const hours = wireHours();
   const yn = (s) => (picked($(s)) === null ? null : picked($(s)) === '1');
   return () => {
