@@ -71,15 +71,17 @@ window.API = (() => {
     // Called once when the volunteer finishes typing a name, never on each letter (OpenStreetMap's rules).
     async findOnMap(name, lat, lng) {
       const d = 0.045;
-      const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=4&countrycodes=us&addressdetails=1&bounded=1'
+      const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=4&countrycodes=us&addressdetails=1&extratags=1&bounded=1'
         + `&viewbox=${lng - d},${lat + d},${lng + d},${lat - d}&q=` + encodeURIComponent(name);
       const r = await fetch(url, { headers: { 'Accept-Language': 'en' } });
       if (!r.ok) throw new Error('Map lookup failed (' + r.status + ')');
       return (await r.json()).map((x) => {
         const a = x.address || {};
         const street = [a.house_number, a.road].filter(Boolean).join(' ');
+        const t = x.extratags || {};   // phone and website, when someone has added them to OpenStreetMap
         return { name: x.name || x.display_name.split(',')[0], label: x.display_name, lat: +x.lat, lng: +x.lon,
-          street, city: a.city || a.town || a.village || a.suburb || '', zip: a.postcode || '' };
+          street, city: a.city || a.town || a.village || a.suburb || '', zip: a.postcode || '',
+          phone: t.phone || t['contact:phone'] || '', website: t.website || t['contact:website'] || t.url || '' };
       });
     },
 

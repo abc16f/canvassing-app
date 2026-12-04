@@ -749,6 +749,10 @@ const SCREENS = {
           const x = r[i];
           pin.setLatLng([x.lat, x.lng]); map.setView([x.lat, x.lng], 18);
           Object.assign(addr, { street: x.street, city: x.city, zip: x.zip });
+          // Fill the address, phone, and website, without overwriting anything the volunteer typed.
+          const fill = (sel, v) => { const el = $(sel); if (!el.value.trim() || el.value === el.dataset.auto) { el.value = v || ''; el.dataset.auto = el.value; } };
+          fill('#paddr', [x.street, x.city, x.zip].filter(Boolean).join(', '));
+          fill('#pphone', x.phone); fill('#pweb', x.website);
           const others = r.map((y, j) => j === i ? '' : `<button type="button" class="pick" data-i="${j}">${esc(y.name)}<small>${esc(where(y) || y.label)}</small></button>`).join('');
           $('#found').innerHTML = `<div class="ok">&#10003; Found it on the map. Pin moved to ${esc(x.name)}${where(x) ? ', ' + esc(where(x)) : ''}.</div>`
             + (others ? `<div class="small" style="margin-top: 6px">Wrong one? Tap the right place:</div>${others}` : '');
