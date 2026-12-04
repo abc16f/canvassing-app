@@ -1,7 +1,9 @@
 // fill-answers: reads a volunteer's spoken note and returns the form answers it states.
 // Runs in Supabase (Edge Functions). The Anthropic key is a Supabase secret named ANTHROPIC_API_KEY;
-// it never reaches the page. Supabase only lets signed-in people call this.
+// it never reaches the page. The function checks the caller is signed in to the app itself
+// (Supabase's "Verify JWT with legacy secret" switch stays off, as Supabase recommends).
 // The volunteer always checks the answers before saving; this function saves nothing.
+import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const MODEL = 'claude-haiku-5-5';
 const API = Deno.env.get('ANTHROPIC_BASE_URL') ?? 'https://api.anthropic.com';
@@ -63,6 +65,12 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return reply(405, { error: 'Use POST' });
   const key = Deno.env.get('ANTHROPIC_API_KEY');
   if (!key) return reply(500, { error: 'The ANTHROPIC_API_KEY secret is not set in Supabase.' });
+
+  // Only people signed in to the app (volunteers and organizers) may use this.
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+  const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!);
+  const { data: who, error: authError } = token ? await sb.auth.getUser(token) : { data: null, error: true };
+  if (authError || !who?.user) return reply(401, { error: 'Sign in to the app first.' });
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return reply(400, { error: 'Send JSON' }); }
