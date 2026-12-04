@@ -637,8 +637,8 @@ const SCREENS = {
     const m = MODE[CTX.mode];
     app.innerHTML = topbar(m.verb, { back: 'start' }) + `<div class="body" style="gap: 14px">
       <div class="label" style="font-size: 16px; color: var(--ink); margin: 0">Which place?</div>
-      <div style="display: flex; gap: 8px"><input id="q" class="field" placeholder="Search by name" style="flex: 1; min-width: 0" autocomplete="off"><button class="btn-sm" id="find">Search</button></div>
-      <button class="btn sec" id="addnew">+ Add a place that is not on the list</button>
+      <div class="searchwrap"><input id="q" class="field" type="search" placeholder="Search by name, or type a new place" autocomplete="off" enterkeyhint="search">
+        <button type="button" class="addrow" id="addnew" hidden></button></div>
       <div id="where" class="small"></div>
       <div id="list"><div class="loading">Finding places near you…</div></div></div>`;
     let here = null;
@@ -653,25 +653,35 @@ const SCREENS = {
     };
     let rows = [];
     async function load(search = null) {
+      if (!$('#list')) return;   // the volunteer already left this screen
+      if (search) $('#where').textContent = 'Places on the list with that name, nearest first.';
+      else if (here) $('#where').textContent = 'Places within a mile of you, nearest first.';
       $('#list').innerHTML = '<div class="loading">Searching…</div>';
       try {
         rows = await API.placesNearby({ p_lat: here && here.lat, p_lng: here && here.lng, p_search: search, p_max_miles: 1, p_limit: 40 });
-      } catch (e) { $('#list').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
+      } catch (e) { if ($('#list')) $('#list').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
+      if (!$('#list')) return;
       $('#list').innerHTML = rows.length ? rows.map((p, i) => `<button class="placerow" data-i="${i}">
           <span class="pn">${esc(p.place_name)}</span>
           <span class="pk">${esc(p.place_type_name)}${p.miles !== null ? ` · ${Number(p.miles).toFixed(1)} mi` : ''}${CTX.mode === 'call' && p.place_phone ? ` · ${esc(p.place_phone)}` : ''}</span>
           <span class="pills">${tagsFor(p)}</span></button>`).join('')
-        : `<div class="hint">${search ? 'No place by that name is on the list.' : 'No places on the list within a mile.'} Use "Add a place that is not on the list" above.</div>`;
+        : `<div class="hint">${search ? 'No place by that name is on the list.' : 'No places on the list within a mile.'} To add one, type its name in the search bar.</div>`;
     }
     $('#list').onclick = (e) => {
       const b = e.target.closest('.placerow'); if (!b) return;
       CTX.place = rows[+b.dataset.i]; go('log');
     };
-    const search = () => { const q = $('#q').value.trim(); if (q.length < 2) { $('#q').focus(); return; } load(q); };
-    $('#find').onclick = search;
-    $('#q').onkeydown = (e) => { if (e.key === 'Enter') search(); };
-    $('#q').oninput = () => { if (!$('#q').value.trim()) load(); };
-    $('#addnew').onclick = () => { CTX.here = here; go('addplace'); };
+    // Searches as the volunteer types; the pop-up row offers the typed name as a new place.
+    let timer = null;
+    $('#q').oninput = () => {
+      const q = $('#q').value.trim();
+      $('#addnew').hidden = q.length < 2;
+      $('#addnew').innerHTML = `+ Add <b>${esc(q)}</b> as a new place`;
+      clearTimeout(timer);
+      timer = setTimeout(() => (q.length >= 2 ? load(q) : load()), 300);
+    };
+    $('#q').onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(timer); const q = $('#q').value.trim(); if (q.length >= 2) load(q); $('#q').blur(); } };
+    $('#addnew').onclick = () => { clearTimeout(timer); CTX.here = here; CTX.newName = $('#q').value.trim(); go('addplace'); };
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (p) => { here = { lat: p.coords.latitude, lng: p.coords.longitude }; $('#where').textContent = 'Places within a mile of you, nearest first.'; if (!$('#q').value.trim()) load(); },
@@ -685,7 +695,7 @@ const SCREENS = {
     const LK = await lookups();
     const groups = LK.groups.filter((g) => g.place_group_name !== 'Houses');
     app.innerHTML = topbar('Add a place', { back: 'pick' }) + `<div class="body" style="gap: 16px">
-      <div><div class="label">Name of the place</div><input id="pname" class="field" placeholder="As it appears on the sign" autocomplete="off"></div>
+      <div><div class="label">Name of the place</div><input id="pname" class="field" placeholder="As it appears on the sign" autocomplete="off" value="${esc(CTX.newName || '')}"></div>
       <div><div class="label">What kind of place is it?</div><select id="ptype" class="field"><option value="">Pick one</option>
         ${groups.map((g) => `<optgroup label="${esc(g.place_group_name)}">${LK.types.filter((t) => t.place_group_id === g.place_group_id).map((t) => `<option value="${t.place_type_id}">${esc(t.place_type_name)}</option>`).join('')}</optgroup>`).join('')}</select></div>
       <div><div class="label">Where is it?</div><div class="small" id="pinmsg">The pin starts where your phone is. Drag it onto the place, or look up the address.</div>
