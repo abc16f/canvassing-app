@@ -748,8 +748,11 @@ const SCREENS = {
       <div class="searchwrap"><input id="q" class="field" type="search" placeholder="Search by name, or type a new place" autocomplete="off" enterkeyhint="search">
         <button type="button" class="addrow" id="addnew" hidden></button></div>
       <div id="where" class="small"></div>
+      <div class="chips small" id="grpchips"></div>
       <div id="list"><div class="loading">Finding places near you…</div></div></div>`;
-    let here = null;
+    let here = null, lastSearch = null;
+    const opened = new Set();                             // headers the volunteer opened on this screen
+    const hidden = new Set(store.get('hiddenGroups', []));  // groups hidden with the chips, remembered on this phone
     const tagsFor = (p) => {
       const t = [];
       if (p.needs_check) t.push('<span class="pill new">New, not checked yet</span>');
@@ -763,18 +766,47 @@ const SCREENS = {
     async function load(search = null) {
       if (!$('#list')) return;   // the volunteer already left this screen
       if (search) $('#where').textContent = 'Places on the list with that name, nearest first.';
-      else if (here) $('#where').textContent = 'Places within a mile of you, nearest first.';
+      else if (here) $('#where').textContent = 'Places within a mile of you. Tap a kind of place to open it, or tap a chip to hide it.';
       $('#list').innerHTML = '<div class="loading">Searching…</div>';
       try {
-        rows = await API.placesNearby({ p_lat: here && here.lat, p_lng: here && here.lng, p_search: search, p_max_miles: 1, p_limit: 40 });
+        rows = await API.placesNearby({ p_lat: here && here.lat, p_lng: here && here.lng, p_search: search, p_max_miles: 1, p_limit: 100 });
       } catch (e) { if ($('#list')) $('#list').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
       if (!$('#list')) return;
-      $('#list').innerHTML = rows.length ? rows.map((p, i) => `<button class="placerow" data-i="${i}">
-          <span class="pn">${esc(p.place_name)}</span>
-          <span class="pk">${esc(p.place_type_name)}${p.miles !== null ? ` · ${Number(p.miles).toFixed(1)} mi` : ''}${CTX.mode === 'call' && p.place_phone ? ` · ${esc(p.place_phone)}` : ''}</span>
-          <span class="pills">${tagsFor(p)}</span></button>`).join('')
-        : `<div class="hint">${search ? 'No place by that name is on the list.' : 'No places on the list within a mile.'} To add one, type its name in the search bar.</div>`;
+      lastSearch = search;
+      render();
     }
+    const rowHTML = (p, i) => `<button class="placerow" data-i="${i}">
+        <span class="pn">${esc(p.place_name)}</span>
+        <span class="pk">${esc(p.place_type_name)}${p.miles !== null ? ` · ${Number(p.miles).toFixed(1)} mi` : ''}${CTX.mode === 'call' && p.place_phone ? ` · ${esc(p.place_phone)}` : ''}</span>
+        <span class="pills">${tagsFor(p)}</span></button>`;
+    // Groups the places under one header per kind of place, ordered by the nearest place in each.
+    // Headers start closed; a search opens them all so matches show right away.
+    function render() {
+      if (!rows.length) {
+        $('#grpchips').innerHTML = '';
+        $('#list').innerHTML = `<div class="hint">${lastSearch ? 'No place by that name is on the list.' : 'No places on the list within a mile.'} To add one, type its name in the search bar.</div>`;
+        return;
+      }
+      const groups = [];
+      rows.forEach((p, i) => {
+        let g = groups.find((x) => x.name === p.place_group_name);
+        if (!g) groups.push(g = { name: p.place_group_name, items: [] });
+        g.items.push(rowHTML(p, i));
+      });
+      $('#grpchips').innerHTML = groups.map((g) => chip(`${g.name} · ${g.items.length}`, !hidden.has(g.name), `data-g="${esc(g.name)}"`)).join('');
+      const shown = groups.filter((g) => !hidden.has(g.name));
+      $('#list').innerHTML = shown.length ? shown.map((g) => `<details class="grp" data-g="${esc(g.name)}"${lastSearch || opened.has(g.name) ? ' open' : ''}>
+          <summary><span>${esc(g.name)}</span><span class="grpcount">${g.items.length}</span></summary>${g.items.join('')}</details>`).join('')
+        : '<div class="hint">Every kind of place is hidden. Tap a chip above to show it again.</div>';
+      $$('#list details.grp').forEach((d) => d.addEventListener('toggle', () => { if (d.open) opened.add(d.dataset.g); else opened.delete(d.dataset.g); }));
+    }
+    $('#grpchips').onclick = (e) => {
+      const b = e.target.closest('.chip'); if (!b) return;
+      const g = b.dataset.g;
+      if (hidden.has(g)) hidden.delete(g); else hidden.add(g);
+      store.set('hiddenGroups', [...hidden]);
+      render();
+    };
     $('#list').onclick = (e) => {
       const b = e.target.closest('.placerow'); if (!b) return;
       CTX.place = rows[+b.dataset.i]; go('log');
@@ -792,7 +824,7 @@ const SCREENS = {
     $('#addnew').onclick = () => { clearTimeout(timer); CTX.here = here; CTX.newName = $('#q').value.trim(); go('addplace'); };
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (p) => { here = { lat: p.coords.latitude, lng: p.coords.longitude }; $('#where').textContent = 'Places within a mile of you, nearest first.'; if (!$('#q').value.trim()) load(); },
+        (p) => { here = { lat: p.coords.latitude, lng: p.coords.longitude }; if (!$('#q').value.trim()) load(); },
         () => { $('#where').textContent = 'Your location is not available, so search by name.'; $('#list').innerHTML = ''; },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
     } else { $('#where').textContent = 'Search by name.'; $('#list').innerHTML = ''; }

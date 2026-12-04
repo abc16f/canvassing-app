@@ -178,3 +178,15 @@ details.more > div + div { margin-top: 16px; }
 .phonenum { flex: 1; min-width: 0; font-size: 22px; font-weight: 600; letter-spacing: .5px; user-select: all; }
 .phonebox .callnow { margin-top: 0; padding: 9px 16px; }
 .phonebox.add { flex-wrap: wrap; }
+
+/* Nearby places, one collapsible header per kind of place. */
+#grpchips { gap: 6px; }
+#grpchips .chip { font-size: 12px; padding: 5px 9px; min-height: 0; }
+details.grp { border-bottom: 1px solid var(--line); }
+details.grp summary { display: flex; align-items: center; gap: 8px; padding: 14px 2px; font-size: 16px; font-weight: 600; cursor: pointer; list-style: none; }
+details.grp summary::-webkit-details-marker { display: none; }
+details.grp summary::before { content: ''; width: 7px; height: 7px; margin: 0 4px 0 2px; border-right: 2px solid var(--acc); border-bottom: 2px solid var(--acc); transform: rotate(-45deg); flex: none; }
+details.grp[open] summary::before { transform: rotate(45deg); }
+details.grp .grpcount { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--muted); background: var(--fill); border-radius: 999px; padding: 2px 9px; }
+details.grp .placerow { padding-left: 22px; }
+details.grp .placerow:last-child { border-bottom: none; }
