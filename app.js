@@ -697,7 +697,7 @@ const SCREENS = {
     app.innerHTML = topbar('Add a place', { back: 'pick' }) + `<div class="body" style="gap: 16px">
       <div><div class="label">Name of the place</div><input id="pname" class="field" placeholder="As it appears on the sign" autocomplete="off" value="${esc(CTX.newName || '')}"></div>
       <div><div class="label">What kind of place is it?</div><select id="ptype" class="field"><option value="">Pick one</option>
-        ${groups.map((g) => `<optgroup label="${esc(g.place_group_name)}">${LK.types.filter((t) => t.place_group_id === g.place_group_id).map((t) => `<option value="${t.place_type_id}">${esc(t.place_type_name)}</option>`).join('')}</optgroup>`).join('')}</select></div>
+        ${groups.map((g) => `<optgroup label="${esc(g.place_group_name)}">${LK.types.filter((t) => t.place_group_id === g.place_group_id).map((t) => `<option value="${t.place_type_id}">${esc(t.place_type_name)}</option>`).join('')}</optgroup>`).join('')}<option disabled>House (coming after the beta)</option></select></div>
       <div><div class="label">Where is it?</div><div class="small" id="pinmsg">The pin starts where your phone is. Drag it onto the place, or look up the address.</div>
         <div id="pmap" style="height: 220px; border: 1px solid var(--line); border-radius: 12px; margin-top: 8px"></div>
         <div style="display: flex; gap: 8px; margin-top: 8px"><input id="paddr" class="field" placeholder="Street address and city" style="flex: 1; min-width: 0"><button class="btn-sm" id="plook">Look up</button></div>
