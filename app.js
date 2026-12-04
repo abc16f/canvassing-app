@@ -287,6 +287,21 @@ function phoneHTML(p) {
     <button type="button" class="btn-sm" id="savephone">Add</button>
     <div id="phonemsg" style="width: 100%"></div></div>`;
 }
+// Checks OpenStreetMap once for this place's number and puts it in the box for the volunteer to confirm.
+async function findPhone(p) {
+  if (!p.latitude || !p.longitude) return;
+  $('#phonemsg').innerHTML = '<div class="small" style="margin-top: 6px">Checking OpenStreetMap for a number…</div>';
+  let hit = null;
+  try {
+    const near = (x) => Math.hypot(x.lat - p.latitude, (x.lng - p.longitude) * Math.cos(p.latitude * Math.PI / 180)) * 69 * 5280;  // feet
+    hit = (await API.findOnMap(p.place_name, p.latitude, p.longitude)).filter((x) => x.phone && near(x) < 500).sort((a, b) => near(a) - near(b))[0];
+  } catch (e) { /* the web link still works */ }
+  if (!$('#newphone') || !$('#phonemsg')) return;   // left the screen, or a number was already added
+  if (hit && !$('#newphone').value.trim()) {
+    $('#newphone').value = hit.phone; $('#newphone').classList.add('ai');
+    $('#phonemsg').innerHTML = `<div class="small" style="margin-top: 6px">Found on OpenStreetMap for ${esc(hit.name)}. Check it, then tap Add.</div>`;
+  } else $('#phonemsg').innerHTML = hit ? '' : '<div class="small" style="margin-top: 6px">OpenStreetMap has no number for this place.</div>';
+}
 function wirePhone(p) {
   if ($('#copyphone')) $('#copyphone').onclick = async () => {
     // Copies the number, for volunteers who call from another phone or app.
@@ -306,6 +321,7 @@ function wirePhone(p) {
     };
     $('#savephone').onclick = save;
     $('#newphone').onkeydown = (e) => { if (e.key === 'Enter') save(); };
+    findPhone(p);
   }
 }
 
@@ -877,7 +893,7 @@ const SCREENS = {
             $('#notdup').onclick = () => save(true);
             $$('#msg .pick').forEach((b) => b.onclick = () => {
               const s = sims.find((x) => x.place_id === +b.dataset.id);
-              CTX.place = { place_id: s.place_id, place_name: s.place_name, place_type_name: s.place_type_name, street_address: s.street_address, city: s.city };
+              CTX.place = { place_id: s.place_id, place_name: s.place_name, place_type_name: s.place_type_name, street_address: s.street_address, city: s.city, latitude: at.lat, longitude: at.lng };
               go('log');
             });
             return;
@@ -886,7 +902,7 @@ const SCREENS = {
         const id = await API.addPlace({ p_place_name: name, p_place_type_id: +type, p_lat: at.lat, p_lng: at.lng, p_street_address: addr.street || null,
           p_city: addr.city || null, p_zip: addr.zip || null, p_place_phone: $('#pphone').value.trim() || null, p_place_website: $('#pweb').value.trim() || null });
         const t = LK.types.find((x) => x.place_type_id === +type), g = LK.groups.find((x) => x.place_group_id === t.place_group_id);
-        CTX.place = { place_id: id, place_name: name, place_type_name: t.place_type_name, good_for_walk_ins: g.good_for_walk_ins,
+        CTX.place = { place_id: id, place_name: name, place_type_name: t.place_type_name, good_for_walk_ins: g.good_for_walk_ins, latitude: at.lat, longitude: at.lng,
           street_address: addr.street, city: addr.city, place_phone: $('#pphone').value.trim(), needs_check: true };
         toast(`${name} was added.`);
         go('log');
