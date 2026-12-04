@@ -740,18 +740,22 @@ const SCREENS = {
       const at = pin.getLatLng();
       $('#found').innerHTML = '<div class="small">Looking for it on the map…</div>';
       try {
-        const r = await API.findOnMap(name, at.lat, at.lng);
+        // Nearest match first; the pin moves there on its own, and any others stay one tap away.
+        const d2 = (x) => (x.lat - at.lat) ** 2 + ((x.lng - at.lng) * Math.cos(at.lat * Math.PI / 180)) ** 2;
+        const r = (await API.findOnMap(name, at.lat, at.lng)).sort((x, y) => d2(x) - d2(y));
         if (!$('#found') || $('#pname').value.trim() !== name) return;
-        $('#found').innerHTML = r.length ? `<div class="small" style="margin-top: 8px">Found on the map. Tap the right one to move the pin there:</div>`
-          + r.map((x, i) => `<button type="button" class="pick" data-i="${i}">${esc(x.name)}<small>${esc(x.label.split(',').slice(1, 4).join(','))}</small></button>`).join('')
-          : '<div class="small">Not found on the map. Drag the pin onto the place, or look up the address.</div>';
-        $('#found').onclick = (e) => {
-          const b = e.target.closest('.pick'); if (!b) return;
-          const x = r[+b.dataset.i];
+        const where = (x) => [x.street, x.city].filter(Boolean).join(', ');
+        const use = (i) => {
+          const x = r[i];
           pin.setLatLng([x.lat, x.lng]); map.setView([x.lat, x.lng], 18);
           Object.assign(addr, { street: x.street, city: x.city, zip: x.zip });
-          $('#found').innerHTML = `<div class="ok">&#10003; Pin moved to ${esc(x.name)}${x.street ? ', ' + esc(x.street) : ''}</div>`;
+          const others = r.map((y, j) => j === i ? '' : `<button type="button" class="pick" data-i="${j}">${esc(y.name)}<small>${esc(where(y) || y.label)}</small></button>`).join('');
+          $('#found').innerHTML = `<div class="ok">&#10003; Found it on the map. Pin moved to ${esc(x.name)}${where(x) ? ', ' + esc(where(x)) : ''}.</div>`
+            + (others ? `<div class="small" style="margin-top: 6px">Wrong one? Tap the right place:</div>${others}` : '');
         };
+        if (!r.length) { $('#found').innerHTML = '<div class="small">Not found on the map. Drag the pin onto the place, or look up the address.</div>'; return; }
+        use(0);
+        $('#found').onclick = (e) => { const b = e.target.closest('.pick'); if (b) use(+b.dataset.i); };
       } catch (e) { if ($('#found')) $('#found').innerHTML = '<div class="small">The map lookup is not answering. Drag the pin instead.</div>'; }
     };
     $('#pname').onchange = findName;
