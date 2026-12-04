@@ -39,14 +39,16 @@ window.API = (() => {
 
     // The short lists that fill the buttons on each screen.
     async lookups() {
-      const [groups, outcomes, commitments, answers, roles] = await Promise.all([
+      const [groups, outcomes, commitments, answers, roles, msgTypes, types] = await Promise.all([
         run(sb.from('place_group').select('place_group_id, place_group_name, good_for_walk_ins, sort_order').order('sort_order')),
         run(sb.from('visit_outcome').select('visit_outcome_id, visit_outcome_name, sort_order').order('sort_order')),
         run(sb.from('commitment').select('commitment_id, commitment_name, sort_order').order('sort_order')),
         run(sb.from('commitment_answer').select('commitment_answer_id, commitment_answer_name, sort_order').order('sort_order')),
         run(sb.from('person_role').select('person_role_id, person_role_name, sort_order').order('sort_order')),
+        run(sb.from('message_type').select('message_type_id, message_type_name, sort_order').order('sort_order')),
+        run(sb.from('place_type').select('place_type_id, place_type_name, place_group_id').order('place_type_name')),
       ]);
-      return { groups, outcomes, commitments, answers, roles };
+      return { groups, outcomes, commitments, answers, roles, msgTypes, types };
     },
 
     placesNear: (a) => rpc('places_near', a),
@@ -54,11 +56,15 @@ window.API = (() => {
 
     // Street address lookup from OpenStreetMap. Only runs when someone taps Find, so it stays well under their one-per-second limit.
     async geocode(text) {
-      const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=us&addressdetails=0'
+      const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=us&addressdetails=1'
         + '&viewbox=-85.7,35.1,-80.8,30.3&q=' + encodeURIComponent(text);
       const r = await fetch(url, { headers: { 'Accept-Language': 'en' } });
       if (!r.ok) throw new Error('Address lookup failed (' + r.status + ')');
-      return (await r.json()).map((x) => ({ label: x.display_name, lat: +x.lat, lng: +x.lon }));
+      return (await r.json()).map((x) => {
+        const a = x.address || {};
+        return { label: x.display_name, lat: +x.lat, lng: +x.lon,
+          street: [a.house_number, a.road].filter(Boolean).join(' '), city: a.city || a.town || a.village || a.suburb || '', zip: a.postcode || '' };
+      });
     },
 
     // Finds places in the database by name, for adding a must visit.
@@ -79,6 +85,11 @@ window.API = (() => {
       return rows.map((r) => r.planned_route_stop_id);
     },
     addContact: (a) => rpc('add_contact', a),
+    placesNearby: (a) => rpc('places_nearby', a),
+    similarPlaces: (a) => rpc('similar_places', a),
+    addPlace: (a) => rpc('add_place', a),
+    logPhoneCall: (a) => rpc('log_phone_call', a),
+    logMessage: (a) => rpc('log_message', a),
     logVisit: (a) => rpc('log_visit', a),
     endRoute: (a) => rpc('end_route', a),
   };

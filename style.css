@@ -141,3 +141,23 @@ textarea.field { height: 88px; padding: 10px 12px; resize: vertical; }
 .exact select { grid-column: 1 / -1; }
 .exact .field { padding: 0 6px; font-size: 14px; }
 .exact span { font-size: 13px; color: var(--muted); }
+
+/* Start screen choices, the place list, and folded planner options. */
+.option.big { border: 2px solid var(--acc); background: var(--acc-bg); padding: 18px 14px; }
+.option.big b { font-size: 18px; color: var(--acc); }
+.option:disabled { opacity: .6; }
+.placerow { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 12px 2px; border: none; border-bottom: 1px solid var(--line); background: none; cursor: pointer; color: var(--ink); }
+.placerow .pn { font-size: 15px; font-weight: 600; }
+.placerow .pk { font-size: 13px; color: var(--muted); }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.pill { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--fill); color: var(--muted); }
+.pill.recent { background: #FAEEDA; color: #854F0B; }
+.pill.none { background: #E1F5EE; color: #085041; }
+.pill.new { background: var(--acc-bg); color: var(--acc); }
+.callnow { display: inline-block; margin-top: 8px; padding: 10px 16px; border-radius: 10px; background: var(--green); color: #FFFFFF; font-weight: 600; text-decoration: none; }
+details.more { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+details.more summary { font-size: 14px; font-weight: 600; color: var(--acc); cursor: pointer; }
+details.more[open] summary { margin-bottom: 12px; }
+details.more > div + div { margin-top: 16px; }
+[hidden] { display: none !important; }
+#pmap, #map { position: relative; z-index: 0; } /* keeps map buttons under the top bar when scrolling */
