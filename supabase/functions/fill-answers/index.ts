@@ -43,7 +43,8 @@ function formSchema(mode: string, o: Record<string, string[]>) {
   const props: Record<string, unknown> = { ...contact, ...hours };
   if (mode === 'visit') {
     Object.assign(props, {
-      outcome: oneOf(o.outcomes, 'What happened. If they agreed to anything, use the outcome about agreeing.'),
+      outcomes: { type: 'array', items: oneOf(o.outcomes, 'One thing that happened'),
+        description: 'Everything that happened, such as talking with someone and agreeing to something. "No answer or closed" is only ever on its own.' },
       commitments: { type: 'array', description: 'Only the items the note speaks to.', items: { type: 'object', required: ['item', 'answer'], properties: {
         item: oneOf(o.commitments, 'The item'), answer: oneOf(o.answers, 'Their answer') } } },
       left_behind: { type: ['string', 'null'], description: 'What the volunteer left at the place, such as flyers.' },

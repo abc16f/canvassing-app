@@ -120,7 +120,16 @@ window.API = (() => {
     addPlace: (a) => rpc('add_place', a),
     logPhoneCall: (a) => rpc('log_phone_call', a),
     logMessage: (a) => rpc('log_message', a),
-    logVisit: (a) => rpc('log_visit', a),
+    // Saves a visit with all its answers to what happened. Until the database update for several
+    // answers is run, the old version takes one answer, so fall back to the first one.
+    async logVisit(a) {
+      try { return await rpc('log_visit', a); }
+      catch (e) {
+        if (!/p_visit_outcome_ids|Could not find the function|PGRST202/i.test(e.message + ' ' + (e.code || ''))) throw e;
+        const { p_visit_outcome_ids, ...rest } = a;
+        return rpc('log_visit', { ...rest, p_visit_outcome_id: p_visit_outcome_ids[0] });
+      }
+    },
     endRoute: (a) => rpc('end_route', a),
   };
 })();

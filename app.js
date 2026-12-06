@@ -84,6 +84,18 @@ function singleChoice(box) {
     b.setAttribute('aria-pressed', was ? 'false' : 'true');
   });
 }
+// Lets a row of chips take several answers. The "alone" answer clears the others, and the others clear it.
+function multiChoice(box, alone) {
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    const on = b.getAttribute('aria-pressed') !== 'true';
+    b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.remove('ai');
+    if (!on) return;
+    const isAlone = b.textContent.trim() === alone;
+    $$('.chip', box).forEach((c) => { if (c !== b && (isAlone || c.textContent.trim() === alone)) { c.setAttribute('aria-pressed', 'false'); c.classList.remove('ai'); } });
+  });
+}
+const pickedAll = (box) => $$('.chip[aria-pressed="true"]', box).map((c) => c.dataset.v);
 const picked = (box) => { const b = box && $('.chip[aria-pressed="true"]', box); return b ? b.dataset.v : null; };
 
 const micHTML = (what) => `<button class="mic" id="mic">${MIC}<span>Tap and say ${what}</span></button>
@@ -142,7 +154,12 @@ function applyAnswers(a) {
   const field = (sel, v) => { const el = $(sel); if (el && v && !el.value.trim()) { el.value = v; mark(el); } };
   const yes = (v) => (v === true ? 'Yes' : v === false ? 'No' : null);
   field('#cname', a.contact_name); chipIn($('#role'), a.contact_role);
-  chipIn($('#outcome'), a.outcome);
+  // What happened takes several answers; fill them only when the volunteer has tapped none.
+  const outs = (a.outcomes || (a.outcome ? [a.outcome] : [])).filter((x) => x !== 'No answer or closed' || (a.outcomes || []).length <= 1);
+  if ($('#outcome') && !pickedAll($('#outcome')).length) outs.forEach((label) => {
+    const c = $$('#outcome .chip').find((x) => x.textContent.trim() === label);
+    if (c) { c.setAttribute('aria-pressed', 'true'); mark(c); }
+  });
   (a.commitments || []).forEach((c) => {
     const box = $$('.commit').find((x) => $('.label', x).textContent.trim() === c.item);
     chipIn(box && $('[data-c]', box), c.answer);
@@ -211,7 +228,7 @@ function wireHours() {
 
 // The visit questions, used on route stops and for visits logged on their own.
 const visitFieldsHTML = (LK) => `${micHTML('what happened')}${contactHTML(LK)}
-  <div><div class="label">What happened?</div><div class="chips" id="outcome">${LK.outcomes.map((o) => chip(o.visit_outcome_name.replace(/ \(see Commitments\)/, ''), false, `data-v="${o.visit_outcome_id}"`)).join('')}</div></div>
+  <div><div class="label">What happened?</div><div class="small">Tap all that apply.</div><div class="chips" id="outcome">${LK.outcomes.map((o) => chip(o.visit_outcome_name.replace(/ \(see Commitments\)/, ''), false, `data-v="${o.visit_outcome_id}"`)).join('')}</div></div>
   <div><div class="label">What did they agree to?</div><div class="small">Skip any that did not come up.</div>
     ${LK.commitments.map((c) => `<div class="commit"><div class="label">${esc(c.commitment_name)}</div><div class="chips" data-c="${c.commitment_id}">
       ${LK.answers.map((a) => chip(a.commitment_answer_name, false, `data-v="${a.commitment_answer_id}"`)).join('')}</div></div>`).join('')}</div>
@@ -222,15 +239,16 @@ const visitFieldsHTML = (LK) => `${micHTML('what happened')}${contactHTML(LK)}
   <div><div class="label">General notes</div><textarea id="notes" class="field" placeholder="Anything else about this visit"></textarea></div>`;
 // Wires the visit questions; returns a function that gives the log_visit answers or { error }.
 function wireVisitFields() {
-  ['#role', '#outcome', '#back'].forEach((s) => singleChoice($(s)));
+  ['#role', '#back'].forEach((s) => singleChoice($(s)));
+  multiChoice($('#outcome'), 'No answer or closed');
   $$('.commit [data-c]').forEach(singleChoice);
   wireMic('what happened', 'visit');
   const hours = wireHours();
   return () => {
-    const outcome = picked($('#outcome'));
-    if (!outcome) return { error: 'Tap what happened before saving.', focus: '#outcome' };
+    const outcomes = pickedAll($('#outcome'));
+    if (!outcomes.length) return { error: 'Tap what happened before saving.', focus: '#outcome' };
     const h = hours(); if (h.error) return h;
-    return { p_visit_outcome_id: +outcome,
+    return { p_visit_outcome_ids: outcomes.map(Number),
       p_commitments: $$('.commit [data-c]').map((box) => ({ commitment_id: +box.dataset.c, commitment_answer_id: picked(box) && +picked(box) })).filter((c) => c.commitment_answer_id),
       p_left_behind: $('#left').value.trim() || null, p_when_to_come_back: picked($('#back')), p_visit_notes: $('#notes').value.trim() || null,
       p_visit_dictation: $('#dict').value.trim() || null, p_follow_up_by: $('#follow').value || null, ...h };
