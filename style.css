@@ -215,3 +215,8 @@ details.grp .placerow:last-child { border-bottom: none; }
 .stepacts .quiet { border-color: var(--line); color: var(--muted); }
 .pill.over { background: #FCEBEB; color: #791F1F; }
 .pill.due { background: #FAEEDA; color: #854F0B; }
+.stepcheck { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.stepcheck input { width: 22px; height: 22px; margin-top: 2px; flex: none; accent-color: var(--acc); }
+.stepcheck b { font-size: 15px; }
+.stepcheck .sd { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.stepcheck .pill { margin-right: 6px; }

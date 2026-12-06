@@ -415,12 +415,13 @@ async function saveNextStep(ns, placeId, eventId, contactId) {
   try { await API.addNextStep({ p_place_id: placeId, p_person_id_contact: contactId || null, p_event_id_created_from: eventId || null, ...ns }); }
   catch (e) { toast('Saved, but the next step was not: ' + plain(e), 5000); }
 }
-// "Overdue 2 days", "Today", "Tomorrow", or "Dec 18".
+// "Overdue since Oct 26 '26", "Today", "Tomorrow", or "Dec 18 '26".
 function dueLabel(s) {
-  if (s.days_late > 0) return `<span class="pill over">Overdue ${s.days_late === 1 ? '1 day' : s.days_late + ' days'}</span>`;
   const d = new Date(s.due_on + 'T12:00:00'), t = new Date(); t.setHours(12, 0, 0, 0);
+  const shortDate = `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} '${String(d.getFullYear()).slice(2)}`;
+  if (s.days_late > 0) return `<span class="pill over">Overdue since ${shortDate}</span>`;
   const n = Math.round((d - t) / 86400000);
-  return `<span class="pill due">${n <= 0 ? 'Today' : n === 1 ? 'Tomorrow' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>`;
+  return `<span class="pill due">${n <= 0 ? 'Today' : n === 1 ? 'Tomorrow' : shortDate}</span>`;
 }
 const stepPlace = (s) => ({ place_id: s.place_id, place_name: s.place_name, street_address: s.street_address, city: s.city,
   place_phone: s.place_phone, latitude: s.latitude, longitude: s.longitude });
@@ -459,6 +460,26 @@ function renderSteps(box, steps, { title, show = 3, onPick, actions = true }) {
     });
   };
   draw();
+}
+
+// The place's open next steps as a checklist; the volunteer ticks the ones this entry took care of.
+function loadPlaceSteps(placeId, noun) {
+  API.nextStepsOpen({ p_place_id: placeId }).then((steps) => {
+    const box = $('#placesteps');
+    if (!steps.length || !box) return;
+    box.innerHTML = `<div class="stepcard"><div class="steptitle">Did this ${noun} take care of any of these?</div>
+      <div class="small" style="margin-bottom: 4px">Open next steps here. Tick the ones that are done.</div>
+      ${steps.map((st) => `<label class="stepcheck"><input type="checkbox" value="${st.place_next_step_id}">
+        <span>${dueLabel(st)}<b>${esc(st.place_next_step_description)}</b>
+        <span class="sd">${st.step_type === 'Any' ? 'Any way' : st.step_type}${st.contact_name ? ` · ask for ${esc(st.contact_name)}` : ''}</span></span></label>`).join('')}</div>`;
+  }).catch(() => {});
+}
+const tickedSteps = () => $$('#placesteps input:checked').map((c) => +c.value);
+// Checks off the ticked steps once the entry is saved. A failure here does not undo the entry.
+async function closeTickedSteps(eventId, ids) {
+  if (!ids.length || !eventId) return;
+  try { await API.closeNextSteps({ p_event_id: eventId, p_place_next_step_ids: ids }); }
+  catch (e) { toast('Saved, but the next steps were not checked off: ' + plain(e), 5000); }
 }
 
 const SCREENS = {
@@ -843,12 +864,14 @@ const SCREENS = {
         ${cur.must_visit ? '<div class="small" style="font-weight: 600; color: #7A5200">&#9733; Must visit</div>' : ''}
         ${info.flag ? `<div class="tag flag">${esc(info.flag)}</div>` : ''}${info.best_times && !(info.flag || '').startsWith('Best times') ? `<div class="tag yes">Best times: ${esc(info.best_times)}</div>` : ''}
         ${info.visit_time_notes ? `<div class="tag note">${esc(info.visit_time_notes)}</div>` : ''}</div>
+      <div id="placesteps"></div>
       ${visitFieldsHTML(LK)}
       <div id="msg"></div>
       <button class="btn" id="save">${k === stops.length ? 'Save and finish the route' : 'Save and go to next stop'}</button>
       <button class="btn sec" id="skip">Skip this stop</button></div>`;
 
     const collect = wireVisitFields();
+    loadPlaceSteps(cur.place_id, 'visit');
 
     $('#end').onclick = async () => {
       if (!(await confirmBox('End the route early?', 'Visits you logged are saved. Stops you did not reach are not marked as visited.', 'End the route', 'Keep going'))) return;
@@ -867,6 +890,7 @@ const SCREENS = {
         const contact = await saveContact(cur.place_id);
         const ev = await API.logVisit({ p_place_id: cur.place_id, p_planned_route_stop_id: cur.planned_route_stop_id, p_person_id_contact: contact, ...a });
         await saveNextStep(ns, cur.place_id, ev, contact);
+        await closeTickedSteps(ev, tickedSteps());
       } catch (e) {
         if (!/already has a visit saved/i.test(e.message)) { $('#save').disabled = false; $('#msg').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
       }
@@ -1115,12 +1139,7 @@ const SCREENS = {
     if ($('#phonearea')) wirePhone(p);
     wireContactCard(p);
     if (CTX.mode !== 'visit') singleChoice($('#nstype'));
-    // Open next steps here, so the volunteer knows what to ask about.
-    API.nextStepsOpen({ p_place_id: p.place_id }).then((steps) => {
-      if (!steps.length || !$('#placesteps')) return;
-      $('#placesteps').innerHTML = `<div class="stepcard"><div class="steptitle">Open next steps here</div>
-        ${steps.map((st, i) => stepRowHTML(st, i, false)).join('')}<div class="small" style="margin-top: 6px">Saving this ${m.noun} checks off the ones it takes care of.</div></div>`;
-    }).catch(() => {});
+    loadPlaceSteps(p.place_id, m.noun);
     let collect;
     if (CTX.mode === 'visit') collect = wireVisitFields();
     else {
@@ -1147,6 +1166,7 @@ const SCREENS = {
       if (a.error) { $('#msg').innerHTML = `<div class="err">${esc(a.error)}</div>`; if (a.focus) $(a.focus).scrollIntoView({ block: 'center' }); return; }
       const ns = readNextStep();
       if (ns && ns.error) { $('#msg').innerHTML = `<div class="err">${esc(ns.error)}</div>`; $(ns.focus).scrollIntoView({ block: 'center' }); return; }
+      const ticked = tickedSteps();
       $('#save').disabled = true; $('#msg').innerHTML = '';
       try {
         const replied = CTX.mode !== 'message' || a.p_received_reply;
@@ -1157,6 +1177,7 @@ const SCREENS = {
         else if (CTX.mode === 'call') ev = await API.logPhoneCall(args);
         else ev = await API.logMessage(args);
         await saveNextStep(ns, p.place_id, ev, contact);
+        await closeTickedSteps(ev, ticked);
       } catch (e) { $('#save').disabled = false; $('#msg').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
       const i = await mascot('done', m.saved, `${esc(p.place_name)} is logged.`, [`Log another ${m.noun}`, 'Home']);
       window.scrollTo(0, 0);
