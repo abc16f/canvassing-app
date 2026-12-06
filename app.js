@@ -165,6 +165,7 @@ function applyAnswers(a) {
     chipIn(box && $('[data-c]', box), c.answer);
   });
   field('#left', a.left_behind); chipIn($('#back'), a.come_back); field('#follow', a.follow_up_by);
+  if (a.follow_up_by) field('#nsdesc', 'Follow up');
   chipIn($('#openvisit'), a.open_to_a_visit); chipIn($('#apptreq'), yes(a.appointment_required));
   chipIn($('#campaign'), yes(a.open_to_a_campaign)); chipIn($('#collab'), yes(a.interested_in_collaborating));
   if ($('#slots') && !$('.slot[aria-pressed="true"]') && !$('#exact .exact')) {
@@ -234,12 +235,12 @@ const visitFieldsHTML = (LK) => `${micHTML('what happened')}${contactHTML(LK)}
       ${LK.answers.map((a) => chip(a.commitment_answer_name, false, `data-v="${a.commitment_answer_id}"`)).join('')}</div></div>`).join('')}</div>
   <div><div class="label">What did you leave behind?</div><input id="left" class="field" placeholder="Flyer, poster, sign-up sheet"></div>
   <div><div class="label">When should someone come back?</div><div class="chips" id="back">${['This week', 'Next week', 'Later', 'No need'].map((x) => chip(x, false, `data-v="${x}"`)).join('')}</div></div>
-  <div><div class="label">Follow up by</div><input id="follow" class="field" type="date"><div class="small">A date, if someone should follow up.</div></div>
   ${hoursHTML()}
-  <div><div class="label">General notes</div><textarea id="notes" class="field" placeholder="Anything else about this visit"></textarea></div>`;
+  <div><div class="label">General notes</div><textarea id="notes" class="field" placeholder="Anything else about this visit"></textarea></div>
+  ${nextStepHTML()}`;
 // Wires the visit questions; returns a function that gives the log_visit answers or { error }.
 function wireVisitFields() {
-  ['#role', '#back'].forEach((s) => singleChoice($(s)));
+  ['#role', '#back', '#nstype'].forEach((s) => singleChoice($(s)));
   multiChoice($('#outcome'), 'No answer or closed');
   $$('.commit [data-c]').forEach(singleChoice);
   wireMic('what happened', 'visit');
@@ -251,7 +252,7 @@ function wireVisitFields() {
     return { p_visit_outcome_ids: outcomes.map(Number),
       p_commitments: $$('.commit [data-c]').map((box) => ({ commitment_id: +box.dataset.c, commitment_answer_id: picked(box) && +picked(box) })).filter((c) => c.commitment_answer_id),
       p_left_behind: $('#left').value.trim() || null, p_when_to_come_back: picked($('#back')), p_visit_notes: $('#notes').value.trim() || null,
-      p_visit_dictation: $('#dict').value.trim() || null, p_follow_up_by: $('#follow').value || null, ...h };
+      p_visit_dictation: $('#dict').value.trim() || null, ...h };
   };
 }
 
@@ -260,8 +261,7 @@ const answerFieldsHTML = () => `<div><div class="label">Are they open to a visit
   <div><div class="label">Do visitors need an appointment?</div><div class="chips" id="apptreq">${chip('Yes', false, 'data-v="1"')}${chip('No', false, 'data-v="0"')}</div></div>
   ${hoursHTML()}
   <div><div class="label">Open to a campaign at their place?</div><div class="small">Such as a poster, a voter sign-up table, or an event.</div><div class="chips" id="campaign">${chip('Yes', false, 'data-v="1"')}${chip('No', false, 'data-v="0"')}</div></div>
-  <div><div class="label">Interested in working together?</div><div class="chips" id="collab">${chip('Yes', false, 'data-v="1"')}${chip('No', false, 'data-v="0"')}</div></div>
-  <div><div class="label">Follow up by</div><input id="follow" class="field" type="date"><div class="small">A date, if someone should follow up.</div></div>`;
+  <div><div class="label">Interested in working together?</div><div class="chips" id="collab">${chip('Yes', false, 'data-v="1"')}${chip('No', false, 'data-v="0"')}</div></div>`;
 function wireAnswerFields(what) {
   ['#role', '#openvisit', '#apptreq', '#campaign', '#collab'].forEach((s) => singleChoice($(s)));
   wireMic(what, CTX.mode);
@@ -270,7 +270,7 @@ function wireAnswerFields(what) {
   return () => {
     const h = hours(); if (h.error) return h;
     return { p_open_to_a_visit: picked($('#openvisit')), p_appointment_required: yn('#apptreq'), p_open_to_a_campaign: yn('#campaign'),
-      p_interested_in_collaborating: yn('#collab'), p_follow_up_by: $('#follow').value || null, ...h };
+      p_interested_in_collaborating: yn('#collab'), ...h };
   };
 }
 
@@ -394,6 +394,73 @@ function wireContactCard(p) {
   card.onkeydown = (e) => { if (e.key === 'Enter' && e.target.dataset.new) $(`[data-add="${e.target.dataset.new}"]`).click(); };
 }
 
+// ---------- Next steps: what someone should do at a place later ----------
+const STEP_FOR_MODE = { visit: 'Visit', call: 'Call', message: 'Message' };
+const nextStepHTML = () => `<div><div class="label">Add a next step (optional)</div>
+  <div class="small">Something someone should do here later. It shows up for everyone until it is done.</div>
+  <input id="nsdesc" class="field" placeholder="Ask the pastor about Sunday announcements" style="margin-top: 8px" autocomplete="off">
+  <div class="chips" id="nstype" style="margin-top: 8px">${['Visit', 'Call', 'Message'].map((t) => chip(t, false, `data-v="${t}"`)).join('')}${chip('Any way', false, 'data-v="Any"')}</div>
+  <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px"><span class="small" style="white-space: nowrap">Do it by</span><input id="follow" class="field" type="date" style="flex: 1; min-width: 0"></div></div>`;
+// Returns null when the volunteer left it blank, { error } when half filled, or the step.
+function readNextStep() {
+  if (!$('#nsdesc')) return null;
+  const desc = $('#nsdesc').value.trim(), due = $('#follow').value, type = picked($('#nstype'));
+  if (!desc && !due && !type) return null;
+  if (!due) return { error: 'Pick a date for the next step, or clear it.', focus: '#follow' };
+  return { p_step_type: type || 'Any', p_place_next_step_description: desc || 'Follow up', p_due_on: due };
+}
+// Saves the next step after the visit, call, or message is saved. A failure here does not undo the entry.
+async function saveNextStep(ns, placeId, eventId, contactId) {
+  if (!ns) return;
+  try { await API.addNextStep({ p_place_id: placeId, p_person_id_contact: contactId || null, p_event_id_created_from: eventId || null, ...ns }); }
+  catch (e) { toast('Saved, but the next step was not: ' + plain(e), 5000); }
+}
+// "Overdue 2 days", "Today", "Tomorrow", or "Dec 18".
+function dueLabel(s) {
+  if (s.days_late > 0) return `<span class="pill over">Overdue ${s.days_late === 1 ? '1 day' : s.days_late + ' days'}</span>`;
+  const d = new Date(s.due_on + 'T12:00:00'), t = new Date(); t.setHours(12, 0, 0, 0);
+  const n = Math.round((d - t) / 86400000);
+  return `<span class="pill due">${n <= 0 ? 'Today' : n === 1 ? 'Tomorrow' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>`;
+}
+const stepPlace = (s) => ({ place_id: s.place_id, place_name: s.place_name, street_address: s.street_address, city: s.city,
+  place_phone: s.place_phone, latitude: s.latitude, longitude: s.longitude });
+const stepRowHTML = (s, i, withPlace = true) => `<div class="steprow" data-i="${i}"><button type="button" class="stepmain">
+  ${dueLabel(s)}<span class="sp">${withPlace ? esc(s.place_name) : esc(s.place_next_step_description)}</span>
+  <span class="sd">${s.step_type === 'Any' ? 'Any way' : s.step_type}${withPlace ? ' · ' + esc(s.place_next_step_description) : ''}${s.contact_name ? ` · ask for ${esc(s.contact_name)}` : ''}</span></button><div class="stepacts" hidden></div></div>`;
+// A list of next steps that shows the first few and expands. onPick(step, mode) opens the right form.
+function renderSteps(box, steps, { title, show = 3, onPick, actions = true }) {
+  if (!box) return;
+  if (!steps.length) { box.innerHTML = ''; return; }
+  let all = false;
+  const draw = () => {
+    const list = all ? steps : steps.slice(0, show);
+    box.innerHTML = `<div class="stepcard"><div class="steptitle">${title} <span class="mut">· ${steps.length} open</span></div>
+      ${list.map((s, i) => stepRowHTML(s, i)).join('')}
+      ${steps.length > show ? `<button type="button" class="linkbtn" id="${box.id}-more">${all ? 'Show fewer' : `See all ${steps.length}`}</button>` : ''}</div>`;
+    const more = $(`#${box.id}-more`); if (more) more.onclick = () => { all = !all; draw(); };
+    $$('.steprow', box).forEach((row) => {
+      const s = list[+row.dataset.i];
+      $('.stepmain', row).onclick = () => {
+        if (!actions) return onPick(s, Object.keys(STEP_FOR_MODE).find((m) => STEP_FOR_MODE[m] === s.step_type) || CTX.mode);
+        const acts = $('.stepacts', row);
+        if (!acts.hidden) { acts.hidden = true; return; }
+        const modes = s.step_type === 'Any' ? ['visit', 'call', 'message'] : [Object.keys(STEP_FOR_MODE).find((m) => STEP_FOR_MODE[m] === s.step_type)];
+        acts.innerHTML = modes.map((m) => `<button type="button" class="btn-sm" data-m="${m}">${MODE[m].verb}</button>`).join('')
+          + '<button type="button" class="btn-sm quiet" data-nn="1">Not needed</button>';
+        acts.hidden = false;
+        acts.onclick = async (e) => {
+          const b = e.target.closest('button'); if (!b) return;
+          if (b.dataset.m) return onPick(s, b.dataset.m);
+          b.disabled = true;
+          try { await API.markNextStepNotNeeded(s.place_next_step_id); steps.splice(steps.indexOf(s), 1); toast('Marked not needed.'); draw(); }
+          catch (err) { b.disabled = false; toast(plain(err), 4000); }
+        };
+      };
+    });
+  };
+  draw();
+}
+
 const SCREENS = {
   // ---------- Getting in ----------
   code(msg = '') {
@@ -422,6 +489,7 @@ const SCREENS = {
     app.innerHTML = topbar('Get started', { right: ME ? '<button class="link" id="over">Start over</button>' : '' }) + `<div class="body">
       ${ME ? `<div class="card acc"><b>Welcome back, ${esc(ME.full_name)}!</b><span class="hint">You are signed in on this phone.</span></div>`
         : `<div><div class="label">Your full name</div><input id="name" class="field" autocomplete="name" placeholder="First and last name" value="${esc(store.get('name', ''))}"></div>`}
+      ${ME ? '<div id="coming"></div>' : ''}
       ${route ? `<button class="btn" id="resume">Continue my route</button>` : ''}
       <div style="display: flex; flex-direction: column; gap: 10px">
         <button class="option big" data-mode="visit"><b>Log a visit</b><span>You are at a place, or just left one</span></button>
@@ -442,6 +510,9 @@ const SCREENS = {
       if (ok) { CTX = { mode: b.dataset.mode, place: null }; go('pick'); }
     });
     $('#plan').onclick = async () => { busy(true); const ok = await ensureJoined('#msg'); busy(false); if (ok) go('nearme'); };
+    // Coming up: the most urgent next steps anywhere, with what to do about each.
+    if (ME) API.nextStepsOpen({}).then((steps) => renderSteps($('#coming'), steps, { title: 'Coming up',
+      onPick: (st, mode) => { CTX = { mode, place: stepPlace(st) }; go('log'); } })).catch(() => {});
   },
 
   // ---------- Planning a route ----------
@@ -789,10 +860,13 @@ const SCREENS = {
     $('#save').onclick = async () => {
       const a = collect();
       if (a.error) { $('#msg').innerHTML = `<div class="err">${esc(a.error)}</div>`; if (a.focus) $(a.focus).scrollIntoView({ block: 'center' }); return; }
+      const ns = readNextStep();
+      if (ns && ns.error) { $('#msg').innerHTML = `<div class="err">${esc(ns.error)}</div>`; $(ns.focus).scrollIntoView({ block: 'center' }); return; }
       $('#save').disabled = true; $('#msg').innerHTML = '';
       try {
         const contact = await saveContact(cur.place_id);
-        await API.logVisit({ p_place_id: cur.place_id, p_planned_route_stop_id: cur.planned_route_stop_id, p_person_id_contact: contact, ...a });
+        const ev = await API.logVisit({ p_place_id: cur.place_id, p_planned_route_stop_id: cur.planned_route_stop_id, p_person_id_contact: contact, ...a });
+        await saveNextStep(ns, cur.place_id, ev, contact);
       } catch (e) {
         if (!/already has a visit saved/i.test(e.message)) { $('#save').disabled = false; $('#msg').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
       }
@@ -816,9 +890,14 @@ const SCREENS = {
       <div class="label" style="font-size: 16px; color: var(--ink); margin: 0">Which place?</div>
       <div class="searchwrap"><input id="q" class="field" type="search" placeholder="Search by name, or type a new place" autocomplete="off" enterkeyhint="search">
         <button type="button" class="addrow" id="addnew" hidden></button></div>
+      <div id="due"></div>
       <div id="where" class="small"></div>
       <div class="chips small" id="grpchips"></div>
       <div id="list"><div class="loading">Finding places near you…</div></div></div>`;
+    // Next steps this kind of work can do, soonest first; tapping one opens the form for that place.
+    API.nextStepsOpen({ p_step_types: [STEP_FOR_MODE[CTX.mode]] }).then((steps) => renderSteps($('#due'), steps, {
+      title: `Next steps for ${{ visit: 'visits', call: 'calls', message: 'messages' }[CTX.mode]}`, show: 5, actions: false,
+      onPick: (st) => { CTX.place = stepPlace(st); go('log'); } })).catch(() => {});
     let here = null, lastSearch = null;
     const opened = new Set();                             // headers the volunteer opened on this screen
     const hidden = new Set(store.get('hiddenGroups', []));  // groups hidden with the chips, remembered on this phone
@@ -1022,19 +1101,26 @@ const SCREENS = {
     const head = `<div><div style="font-size: 20px; font-weight: 600">${esc(p.place_name)}</div>
       <div class="hint">${esc([p.street_address, p.city].filter(Boolean).join(', ') || 'No address yet')}${p.place_type_name ? ' · ' + esc(p.place_type_name) : ''}</div>
       ${CTX.mode === 'call' ? `<div id="phonearea">${phoneHTML(p)}</div>` : ''}
-      ${p.needs_check ? '<div class="small" style="margin-top: 6px">New place, not checked yet.</div>' : ''}</div>`;
+      ${p.needs_check ? '<div class="small" style="margin-top: 6px">New place, not checked yet.</div>' : ''}</div><div id="placesteps"></div>`;
     let fields;
     if (CTX.mode === 'visit') fields = visitFieldsHTML(LK);
     else if (CTX.mode === 'call') fields = `${micHTML('how the call went')}${contactHTML(LK)}${answerFieldsHTML()}
-      <div><div class="label">Call notes</div><textarea id="notes" class="field" placeholder="Anything else from the call"></textarea></div>`;
+      <div><div class="label">Call notes</div><textarea id="notes" class="field" placeholder="Anything else from the call"></textarea></div>${nextStepHTML()}`;
     else fields = `${contactCardHTML(p)}<div><div class="label">How was it sent?</div><div class="chips" id="mtype">${LK.msgTypes.map((t) => chip(t.message_type_name, false, `data-v="${t.message_type_id}"`)).join('')}</div></div>
       <div><div class="label">Did they reply?</div><div class="chips" id="reply">${chip('Yes', false, 'data-v="1"')}${chip('Not yet', true, 'data-v="0"')}</div></div>
       <div id="replyparts" hidden>${micHTML('what they said')}${contactHTML(LK)}${answerFieldsHTML()}</div>
-      <div><div class="label">Message notes</div><textarea id="notes" class="field" placeholder="What you sent, or what they wrote back"></textarea></div>`;
+      <div><div class="label">Message notes</div><textarea id="notes" class="field" placeholder="What you sent, or what they wrote back"></textarea></div>${nextStepHTML()}`;
     app.innerHTML = topbar(m.verb, { back: 'pick' }) + `<div class="body" style="gap: 16px">${head}${fields}<div id="msg"></div><button class="btn" id="save">Save this ${m.noun}</button></div>`;
 
     if ($('#phonearea')) wirePhone(p);
     wireContactCard(p);
+    if (CTX.mode !== 'visit') singleChoice($('#nstype'));
+    // Open next steps here, so the volunteer knows what to ask about.
+    API.nextStepsOpen({ p_place_id: p.place_id }).then((steps) => {
+      if (!steps.length || !$('#placesteps')) return;
+      $('#placesteps').innerHTML = `<div class="stepcard"><div class="steptitle">Open next steps here</div>
+        ${steps.map((st, i) => stepRowHTML(st, i, false)).join('')}<div class="small" style="margin-top: 6px">Saving this ${m.noun} checks off the ones it takes care of.</div></div>`;
+    }).catch(() => {});
     let collect;
     if (CTX.mode === 'visit') collect = wireVisitFields();
     else {
@@ -1059,14 +1145,18 @@ const SCREENS = {
     $('#save').onclick = async () => {
       const a = collect();
       if (a.error) { $('#msg').innerHTML = `<div class="err">${esc(a.error)}</div>`; if (a.focus) $(a.focus).scrollIntoView({ block: 'center' }); return; }
+      const ns = readNextStep();
+      if (ns && ns.error) { $('#msg').innerHTML = `<div class="err">${esc(ns.error)}</div>`; $(ns.focus).scrollIntoView({ block: 'center' }); return; }
       $('#save').disabled = true; $('#msg').innerHTML = '';
       try {
         const replied = CTX.mode !== 'message' || a.p_received_reply;
         const contact = replied ? await saveContact(p.place_id) : null;
         const args = { p_place_id: p.place_id, p_person_id_contact: contact, ...a };
-        if (CTX.mode === 'visit') await API.logVisit(args);
-        else if (CTX.mode === 'call') await API.logPhoneCall(args);
-        else await API.logMessage(args);
+        let ev;
+        if (CTX.mode === 'visit') ev = await API.logVisit(args);
+        else if (CTX.mode === 'call') ev = await API.logPhoneCall(args);
+        else ev = await API.logMessage(args);
+        await saveNextStep(ns, p.place_id, ev, contact);
       } catch (e) { $('#save').disabled = false; $('#msg').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
       const i = await mascot('done', m.saved, `${esc(p.place_name)} is logged.`, [`Log another ${m.noun}`, 'Home']);
       window.scrollTo(0, 0);

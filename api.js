@@ -86,6 +86,9 @@ window.API = (() => {
     },
 
     setPlacePhone: (a) => rpc('set_place_phone', a),
+    nextStepsOpen: (a) => rpc('place_next_steps_open', a),
+    addNextStep: (a) => rpc('add_place_next_step', a),
+    markNextStepNotNeeded: (id) => rpc('mark_place_next_step_not_needed', { p_place_next_step_id: id }),
     setPlaceContact: (a) => rpc('set_place_contact', a),
     // Current contact details for one place.
     placeContact: (id) => run(sb.from('place').select('place_phone, place_email, place_website, place_contact_form_url').eq('place_id', id).single()),

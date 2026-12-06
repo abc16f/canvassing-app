@@ -200,3 +200,18 @@ details.grp .placerow:last-child { border-bottom: none; }
 .contactcard .cline input + .btn-sm { flex: none; }
 .contactcard .btn-sm.go { background: var(--green); border-color: var(--green); color: #FFFFFF; text-decoration: none; white-space: nowrap; }
 .contactcard > .crow + .crow { padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* Next steps: the Coming up card on Home, the due list on the logging screens, and open steps at a place. */
+.stepcard { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #FFFFFF; }
+.steptitle { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+.steptitle .mut { font-weight: 400; color: var(--muted); font-size: 13px; }
+.steprow { border-top: 1px solid var(--line); }
+.steptitle + .steprow { border-top: none; }
+.stepmain { display: block; width: 100%; text-align: left; background: none; border: none; padding: 9px 0; cursor: pointer; color: var(--ink); font: inherit; }
+.stepmain .pill { margin-right: 6px; }
+.stepmain .sp { font-size: 15px; font-weight: 600; }
+.stepmain .sd { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.stepacts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 10px; }
+.stepacts .quiet { border-color: var(--line); color: var(--muted); }
+.pill.over { background: #FCEBEB; color: #791F1F; }
+.pill.due { background: #FAEEDA; color: #854F0B; }
