@@ -937,7 +937,8 @@ const SCREENS = {
     let rows = [];
     async function load(search = null) {
       if (!$('#list')) return;   // the volunteer already left this screen
-      if (search) $('#where').textContent = 'Places on the list with that name, nearest first.';
+      if ($('#due')) $('#due').hidden = !!search;   // matches go to the top while searching
+      if (search) $('#where').textContent = 'Places on the list with that name.';
       else if (here) $('#where').textContent = 'Places within a mile of you. Tap a kind of place to open it, or tap a chip to hide it.';
       $('#list').innerHTML = '<div class="loading">Searching…</div>';
       try {
@@ -957,6 +958,15 @@ const SCREENS = {
       if (!rows.length) {
         $('#grpchips').innerHTML = '';
         $('#list').innerHTML = `<div class="hint">${lastSearch ? 'No place by that name is on the list.' : 'No places on the list within a mile.'} To add one, type its name in the search bar.</div>`;
+        return;
+      }
+      if (lastSearch) {
+        // A search shows its matches first, as one list: exact names, then names that start with it, then the rest; nearest first within each.
+        const q = lastSearch.toLowerCase();
+        const rank = (p) => { const n = p.place_name.toLowerCase(); return n === q ? 0 : n.startsWith(q) ? 1 : n.split(/\s+/).some((w) => w.startsWith(q)) ? 2 : 3; };
+        const order = rows.map((p, i) => i).sort((a, b) => rank(rows[a]) - rank(rows[b]) || (rows[a].miles ?? 1e9) - (rows[b].miles ?? 1e9));
+        $('#grpchips').innerHTML = '';
+        $('#list').innerHTML = `<div class="small" style="margin-bottom: 4px">${rows.length === 1 ? '1 place matches' : rows.length + ' places match'}</div>` + order.map((i) => rowHTML(rows[i], i)).join('');
         return;
       }
       const groups = [];
