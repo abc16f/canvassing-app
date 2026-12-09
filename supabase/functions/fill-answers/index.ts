@@ -89,6 +89,7 @@ Deno.serve(async (req) => {
 Read the volunteer's note and call fill_form with only what the note clearly states. Use null or leave out anything it does not say. Never guess.
 Rules:
 - If the note says they declined everything else, or agreed to nothing else, mark every remaining item Declined.
+- Taking or accepting one of the listed items, such as a poster, a petition box, or a yard sign, means they agreed to it: answer that item Agreed and include the agreed outcome. Flyers or cards left behind go in left_behind only.
 - The contact is the person at the place, never a resident or voter.
 - Today is ${weekday}, ${today}. Turn words like "next Tuesday" into dates.
 - The note is spoken, so it may have small transcription mistakes. Read it the way the volunteer meant it.`;
