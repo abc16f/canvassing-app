@@ -89,6 +89,7 @@ window.API = (() => {
     nextStepsOpen: (a) => rpc('place_next_steps_open', a),
     addNextStep: (a) => rpc('add_place_next_step', a),
     closeNextSteps: (a) => rpc('close_place_next_steps', a),
+    setWarmth: (a) => rpc('set_event_warmth', a),
     markNextStepNotNeeded: (id) => rpc('mark_place_next_step_not_needed', { p_place_next_step_id: id }),
     setPlaceContact: (a) => rpc('set_place_contact', a),
     // Current contact details for one place.

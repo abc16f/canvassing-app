@@ -220,3 +220,11 @@ details.grp .placerow:last-child { border-bottom: none; }
 .stepcheck b { font-size: 15px; }
 .stepcheck .sd { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
 .stepcheck .pill { margin-right: 6px; }
+
+/* Warmth: Hot and Warm tags on next steps, the area / kind filters, and the map. */
+.pill.whot { background: #FAECE7; color: #993C1D; border: 1px solid #F0997B; margin-right: 6px; }
+.pill.wwarm { background: #FFFFFF; color: #854F0B; border: 1px solid #FAC775; margin-right: 6px; }
+.stepfilters { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.stepfilters select { flex: 1 1 40%; min-width: 0; padding: 8px; font-size: 14px; }
+.stepmap { height: 260px; border: 1px solid var(--line); border-radius: 10px; margin: 4px 0; position: relative; z-index: 0; }
+#warmth .chip[data-v="Hot"][aria-pressed="true"] { background: #FAECE7; color: #993C1D; border-color: #D85A30; }

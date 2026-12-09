@@ -237,10 +237,11 @@ const visitFieldsHTML = (LK) => `${micHTML('what happened')}${contactHTML(LK)}
   <div><div class="label">When should someone come back?</div><div class="chips" id="back">${['This week', 'Next week', 'Later', 'No need'].map((x) => chip(x, false, `data-v="${x}"`)).join('')}</div></div>
   ${hoursHTML()}
   <div><div class="label">General notes</div><textarea id="notes" class="field" placeholder="Anything else about this visit"></textarea></div>
-  ${nextStepHTML()}`;
+  ${warmthHTML()}${nextStepHTML()}`;
 // Wires the visit questions; returns a function that gives the log_visit answers or { error }.
 function wireVisitFields() {
   ['#role', '#back', '#nstype'].forEach((s) => singleChoice($(s)));
+  wireWarmth();
   multiChoice($('#outcome'), 'No answer or closed');
   $$('.commit [data-c]').forEach(singleChoice);
   wireMic('what happened', 'visit');
@@ -426,34 +427,67 @@ function dueLabel(s) {
 const stepPlace = (s) => ({ place_id: s.place_id, place_name: s.place_name, street_address: s.street_address, city: s.city,
   place_phone: s.place_phone, latitude: s.latitude, longitude: s.longitude });
 const stepRowHTML = (s, i, withPlace = true) => `<div class="steprow" data-i="${i}"><button type="button" class="stepmain">
-  ${dueLabel(s)}<span class="sp">${withPlace ? esc(s.place_name) : esc(s.place_next_step_description)}</span>
+  ${s.warmth === 'Hot' || s.warmth === 'Warm' ? `<span class="pill w${s.warmth.toLowerCase()}">${s.warmth}</span>` : ''}${dueLabel(s)}<span class="sp">${withPlace ? esc(s.place_name) : esc(s.place_next_step_description)}</span>
   <span class="sd">${s.step_type === 'Any' ? 'Any way' : s.step_type}${withPlace ? ' · ' + esc(s.place_next_step_description) : ''}${s.contact_name ? ` · ask for ${esc(s.contact_name)}` : ''}</span></button><div class="stepacts" hidden></div></div>`;
 // A list of next steps that shows the first few and expands. onPick(step, mode) opens the right form.
-function renderSteps(box, steps, { title, show = 3, onPick, actions = true }) {
+// A list of next steps, Hot first, that shows the first few and expands. Once expanded, it can be narrowed
+// to one area or kind of place, or shown on a map. onPick(step, mode) opens the right form.
+const WARM_COLOR = { Hot: '#D85A30', Warm: '#EF9F27', Cold: '#888780' };
+function renderSteps(box, allSteps, { title, show = 3, onPick, actions = true }) {
   if (!box) return;
-  if (!steps.length) { box.innerHTML = ''; return; }
-  let all = false;
+  if (!allSteps.length) { box.innerHTML = ''; return; }
+  let all = false, area = '', kind = '', mapOn = false, map = null;
+  const uniq = (k) => [...new Set(allSteps.map((x) => x[k]).filter(Boolean))].sort();
+  const modesFor = (s) => (s.step_type === 'Any' ? ['visit', 'call', 'message'] : [Object.keys(STEP_FOR_MODE).find((m) => STEP_FOR_MODE[m] === s.step_type)]);
   const draw = () => {
+    const steps = allSteps.filter((x) => (!area || x.neighborhood_or_town_name === area) && (!kind || x.place_group_name === kind));
     const list = all ? steps : steps.slice(0, show);
+    const filters = all && allSteps.length > show && allSteps[0].place_group_name !== undefined;
     box.innerHTML = `<div class="stepcard"><div class="steptitle">${title} <span class="mut">· ${steps.length} open</span></div>
+      ${filters ? `<div class="stepfilters">
+        <select id="${box.id}-area" class="field" aria-label="Area"><option value="">All areas</option>${uniq('neighborhood_or_town_name').map((v) => `<option${v === area ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>
+        <select id="${box.id}-kind" class="field" aria-label="Kind of place"><option value="">All kinds of places</option>${uniq('place_group_name').map((v) => `<option${v === kind ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>
+        <button type="button" class="btn-sm" id="${box.id}-map">${mapOn ? 'Hide map' : 'Map'}</button></div>
+        ${mapOn ? `<div id="${box.id}-mapbox" class="stepmap"></div><div class="small">Red is Hot, amber is Warm, gray is Cold. Tap a pin for the place.</div>` : ''}` : ''}
       ${list.map((s, i) => stepRowHTML(s, i)).join('')}
       ${steps.length > show ? `<button type="button" class="linkbtn" id="${box.id}-more">${all ? 'Show fewer' : `See all ${steps.length}`}</button>` : ''}</div>`;
-    const more = $(`#${box.id}-more`); if (more) more.onclick = () => { all = !all; draw(); };
+    const more = $(`#${box.id}-more`); if (more) more.onclick = () => { all = !all; if (!all) { area = kind = ''; mapOn = false; } draw(); };
+    if (filters) {
+      $(`#${box.id}-area`).onchange = (e) => { area = e.target.value; draw(); };
+      $(`#${box.id}-kind`).onchange = (e) => { kind = e.target.value; draw(); };
+      $(`#${box.id}-map`).onclick = () => { mapOn = !mapOn; draw(); };
+    }
+    if (mapOn && $(`#${box.id}-mapbox`) && window.L) {
+      // One pin per step, colored by how warm the place is; a pin opens the same choices as its row.
+      map = window.L.map(`${box.id}-mapbox`);
+      window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+      const pts = [];
+      steps.forEach((s) => {
+        if (!s.latitude || !s.longitude) return;
+        const mk = window.L.circleMarker([s.latitude, s.longitude], { radius: 8, color: '#FFFFFF', weight: 2, fillColor: WARM_COLOR[s.warmth] || WARM_COLOR.Cold, fillOpacity: 1 }).addTo(map);
+        mk.bindPopup(`<b>${esc(s.place_name)}</b><br>${esc(s.place_next_step_description)}<br>${modesFor(s).map((m) => `<button type="button" class="btn-sm" data-pick="${s.place_next_step_id}" data-m="${m}" style="margin-top: 6px">${MODE[m].verb}</button>`).join(' ')}`);
+        pts.push([s.latitude, s.longitude]);
+      });
+      if (pts.length) map.fitBounds(pts, { padding: [20, 20], maxZoom: 15, animate: false }); else map.setView([33.749, -84.388], 11);
+      $(`#${box.id}-mapbox`).addEventListener('click', (e) => {
+        const b = e.target.closest('[data-pick]'); if (!b) return;
+        onPick(steps.find((x) => x.place_next_step_id === +b.dataset.pick), b.dataset.m);
+      });
+    }
     $$('.steprow', box).forEach((row) => {
       const s = list[+row.dataset.i];
       $('.stepmain', row).onclick = () => {
         if (!actions) return onPick(s, Object.keys(STEP_FOR_MODE).find((m) => STEP_FOR_MODE[m] === s.step_type) || CTX.mode);
         const acts = $('.stepacts', row);
         if (!acts.hidden) { acts.hidden = true; return; }
-        const modes = s.step_type === 'Any' ? ['visit', 'call', 'message'] : [Object.keys(STEP_FOR_MODE).find((m) => STEP_FOR_MODE[m] === s.step_type)];
-        acts.innerHTML = modes.map((m) => `<button type="button" class="btn-sm" data-m="${m}">${MODE[m].verb}</button>`).join('')
+        acts.innerHTML = modesFor(s).map((m) => `<button type="button" class="btn-sm" data-m="${m}">${MODE[m].verb}</button>`).join('')
           + '<button type="button" class="btn-sm quiet" data-nn="1">Not needed</button>';
         acts.hidden = false;
         acts.onclick = async (e) => {
           const b = e.target.closest('button'); if (!b) return;
           if (b.dataset.m) return onPick(s, b.dataset.m);
           b.disabled = true;
-          try { await API.markNextStepNotNeeded(s.place_next_step_id); steps.splice(steps.indexOf(s), 1); toast('Marked not needed.'); draw(); }
+          try { await API.markNextStepNotNeeded(s.place_next_step_id); allSteps.splice(allSteps.indexOf(s), 1); toast('Marked not needed.'); draw(); }
           catch (err) { b.disabled = false; toast(plain(err), 4000); }
         };
       };
@@ -480,6 +514,35 @@ async function closeTickedSteps(eventId, ids) {
   if (!ids.length || !eventId) return;
   try { await API.closeNextSteps({ p_event_id: eventId, p_place_next_step_ids: ids }); }
   catch (e) { toast('Saved, but the next steps were not checked off: ' + plain(e), 5000); }
+}
+
+// How warm the contact was. The app suggests Warm or Cold from the answers until the volunteer picks.
+const warmthHTML = () => `<div><div class="label">How warm was this?</div>
+  <div class="small">Hot = really into it. Warm = somewhat positive. Cold = neither. Hot adds a follow-up within 30 days.</div>
+  <div class="chips" id="warmth" style="margin-top: 8px">${['Hot', 'Warm', 'Cold'].map((w) => chip(w, false, `data-v="${w}"`)).join('')}</div>
+  <div class="small" id="warmthnote"></div></div>`;
+function wireWarmth() {
+  const box = $('#warmth'); if (!box) return;
+  let chosen = false;
+  box.addEventListener('click', (e) => { if (e.target.closest('.chip')) { chosen = true; $('#warmthnote').textContent = ''; } });
+  singleChoice(box);
+  const suggest = () => {
+    if (chosen) return;
+    const on = (sel, label) => $$(`${sel} .chip[aria-pressed="true"]`).some((c) => c.textContent.trim() === label);
+    const warm = on('#outcome', 'Agreed to something') || on('#openvisit', 'Yes') || on('#campaign', 'Yes') || on('#collab', 'Yes');
+    const cold = on('#outcome', 'Not interested') || on('#outcome', 'No answer or closed') || on('#openvisit', 'No');
+    const pick = warm ? 'Warm' : cold ? 'Cold' : null;
+    $$('.chip', box).forEach((c) => c.setAttribute('aria-pressed', c.dataset.v === pick ? 'true' : 'false'));
+    $('#warmthnote').textContent = pick ? `Suggested from your answers. Tap Hot if they were really into it.` : '';
+  };
+  document.addEventListener('click', (e) => { if (e.target.closest('#outcome, #openvisit, #campaign, #collab')) setTimeout(suggest, 0); });
+}
+// Saves the warmth after the entry is saved. A failure here does not undo the entry.
+async function saveWarmth(eventId) {
+  const w = picked($('#warmth'));
+  if (!w || !eventId) return;
+  try { await API.setWarmth({ p_event_id: eventId, p_warmth: w }); }
+  catch (e) { toast('Saved, but how warm it was was not: ' + plain(e), 5000); }
 }
 
 const SCREENS = {
@@ -891,6 +954,7 @@ const SCREENS = {
         const ev = await API.logVisit({ p_place_id: cur.place_id, p_planned_route_stop_id: cur.planned_route_stop_id, p_person_id_contact: contact, ...a });
         await saveNextStep(ns, cur.place_id, ev, contact);
         await closeTickedSteps(ev, tickedSteps());
+        await saveWarmth(ev);
       } catch (e) {
         if (!/already has a visit saved/i.test(e.message)) { $('#save').disabled = false; $('#msg').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
       }
@@ -1139,16 +1203,16 @@ const SCREENS = {
     let fields;
     if (CTX.mode === 'visit') fields = visitFieldsHTML(LK);
     else if (CTX.mode === 'call') fields = `${micHTML('how the call went')}${contactHTML(LK)}${answerFieldsHTML()}
-      <div><div class="label">Call notes</div><textarea id="notes" class="field" placeholder="Anything else from the call"></textarea></div>${nextStepHTML()}`;
+      <div><div class="label">Call notes</div><textarea id="notes" class="field" placeholder="Anything else from the call"></textarea></div>${warmthHTML()}${nextStepHTML()}`;
     else fields = `${contactCardHTML(p)}<div><div class="label">How was it sent?</div><div class="chips" id="mtype">${LK.msgTypes.map((t) => chip(t.message_type_name, false, `data-v="${t.message_type_id}"`)).join('')}</div></div>
       <div><div class="label">Did they reply?</div><div class="chips" id="reply">${chip('Yes', false, 'data-v="1"')}${chip('Not yet', true, 'data-v="0"')}</div></div>
       <div id="replyparts" hidden>${micHTML('what they said')}${contactHTML(LK)}${answerFieldsHTML()}</div>
-      <div><div class="label">Message notes</div><textarea id="notes" class="field" placeholder="What you sent, or what they wrote back"></textarea></div>${nextStepHTML()}`;
+      <div><div class="label">Message notes</div><textarea id="notes" class="field" placeholder="What you sent, or what they wrote back"></textarea></div>${warmthHTML()}${nextStepHTML()}`;
     app.innerHTML = topbar(m.verb, { back: 'pick' }) + `<div class="body" style="gap: 16px">${head}${fields}<div id="msg"></div><button class="btn" id="save">Save this ${m.noun}</button></div>`;
 
     if ($('#phonearea')) wirePhone(p);
     wireContactCard(p);
-    if (CTX.mode !== 'visit') singleChoice($('#nstype'));
+    if (CTX.mode !== 'visit') { singleChoice($('#nstype')); wireWarmth(); }
     loadPlaceSteps(p.place_id, m.noun);
     let collect;
     if (CTX.mode === 'visit') collect = wireVisitFields();
@@ -1188,6 +1252,7 @@ const SCREENS = {
         else ev = await API.logMessage(args);
         await saveNextStep(ns, p.place_id, ev, contact);
         await closeTickedSteps(ev, ticked);
+        await saveWarmth(ev);
       } catch (e) { $('#save').disabled = false; $('#msg').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
       const i = await mascot('done', m.saved, `${esc(p.place_name)} is logged.`, [`Log another ${m.noun}`, 'Home']);
       window.scrollTo(0, 0);
