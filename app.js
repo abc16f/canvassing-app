@@ -437,25 +437,28 @@ function renderSteps(box, allSteps, { title, show = 3, onPick, actions = true })
   if (!box) return;
   if (!allSteps.length) { box.innerHTML = ''; return; }
   let all = false, area = '', kind = '', mapOn = false, map = null;
+  const warm = new Set(['Hot', 'Warm', 'Cold']);   // which warmths to show; tap to turn each on or off
   const uniq = (k) => [...new Set(allSteps.map((x) => x[k]).filter(Boolean))].sort();
   const modesFor = (s) => (s.step_type === 'Any' ? ['visit', 'call', 'message'] : [Object.keys(STEP_FOR_MODE).find((m) => STEP_FOR_MODE[m] === s.step_type)]);
   const draw = () => {
-    const steps = allSteps.filter((x) => (!area || x.neighborhood_or_town_name === area) && (!kind || x.place_group_name === kind));
+    const steps = allSteps.filter((x) => (!area || x.neighborhood_or_town_name === area) && (!kind || x.place_group_name === kind) && warm.has(x.warmth || 'Cold'));
     const list = all ? steps : steps.slice(0, show);
     const filters = all && allSteps.length > show && allSteps[0].place_group_name !== undefined;
     box.innerHTML = `<div class="stepcard"><div class="steptitle">${title} <span class="mut">· ${steps.length} open</span></div>
-      ${filters ? `<div class="stepfilters">
+      ${filters ? `<div class="chips" id="${box.id}-warm" style="margin-top: 8px">${['Hot', 'Warm', 'Cold'].map((w) => chip(w, warm.has(w), `data-w="${w}"`)).join('')}</div>
+        <div class="stepfilters">
         <select id="${box.id}-area" class="field" aria-label="Area"><option value="">All areas</option>${uniq('neighborhood_or_town_name').map((v) => `<option${v === area ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>
         <select id="${box.id}-kind" class="field" aria-label="Kind of place"><option value="">All kinds of places</option>${uniq('place_group_name').map((v) => `<option${v === kind ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>
         <button type="button" class="btn-sm" id="${box.id}-map">${mapOn ? 'Hide map' : 'Map'}</button></div>
         ${mapOn ? `<div id="${box.id}-mapbox" class="stepmap"></div><div class="small">Red is Hot, amber is Warm, gray is Cold. Tap a pin for the place.</div>` : ''}` : ''}
       ${list.map((s, i) => stepRowHTML(s, i)).join('')}
       ${steps.length > show ? `<button type="button" class="linkbtn" id="${box.id}-more">${all ? 'Show fewer' : `See all ${steps.length}`}</button>` : ''}</div>`;
-    const more = $(`#${box.id}-more`); if (more) more.onclick = () => { all = !all; if (!all) { area = kind = ''; mapOn = false; } draw(); };
+    const more = $(`#${box.id}-more`); if (more) more.onclick = () => { all = !all; if (!all) { area = kind = ''; mapOn = false; ['Hot', 'Warm', 'Cold'].forEach((w) => warm.add(w)); } draw(); };
     if (filters) {
       $(`#${box.id}-area`).onchange = (e) => { area = e.target.value; draw(); };
       $(`#${box.id}-kind`).onchange = (e) => { kind = e.target.value; draw(); };
       $(`#${box.id}-map`).onclick = () => { mapOn = !mapOn; draw(); };
+      $(`#${box.id}-warm`).onclick = (e) => { const c = e.target.closest('.chip'); if (!c) return; const w = c.dataset.w; if (warm.has(w)) warm.delete(w); else warm.add(w); draw(); };
     }
     if (mapOn && $(`#${box.id}-mapbox`) && window.L) {
       // One pin per step, colored by how warm the place is; a pin opens the same choices as its row.
