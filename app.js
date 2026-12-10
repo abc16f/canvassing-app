@@ -66,6 +66,19 @@ function confirmBox(title, text, yes, no) {
   });
 }
 
+// Shows a list of choices and resolves with the index tapped, or -1 for the last button.
+function pickBox(title, text, choices, none) {
+  return new Promise((resolve) => {
+    const el = document.createElement('div');
+    el.className = 'overlay';
+    el.innerHTML = `<div class="dialog" role="dialog" aria-modal="true"><h2>${title}</h2><div class="hint">${text}</div>
+      ${choices.map((c, i) => `<button class="btn" data-i="${i}">${esc(c)}</button>`).join('')}
+      <button class="btn sec" data-i="-1">${none}</button></div>`;
+    document.body.appendChild(el);
+    el.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { el.remove(); resolve(+b.dataset.i); } });
+  });
+}
+
 // ---------- Pieces shared by the visit, call, and message forms ----------
 let CTX = { mode: 'visit', place: null };   // what the volunteer is logging, and where
 const MODE = {
@@ -276,14 +289,25 @@ function wireAnswerFields(what) {
 }
 
 // Creates the volunteer's record the first time they do anything; a wrong code sends them back to the code screen.
+// On a new phone, volunteers whose names start the same way are offered first, so one person keeps one record.
 async function ensureJoined(msgBox) {
   if (ME) return true;
-  const name = $('#name').value.trim();
-  if (name.split(/\s+/).length < 2) { $(msgBox).innerHTML = '<div class="err">Type your first and last name.</div>'; $('#name').focus(); return false; }
+  const name = $('#name').value.trim().replace(/\s+/g, ' ');
+  const err = (t) => { $(msgBox).innerHTML = `<div class="err">${esc(t)}</div>`; $('#name').focus(); return false; };
+  if (name.length < 2) return err('Type your first and last name.');
   store.set('name', name);
+  const code = store.get('code', '');
   try {
     if (!(await API.session())) await API.signInAnonymously();
-    await API.join(store.get('code', ''), name);
+    const matches = await API.nameMatches(code, name);
+    let pick = null;
+    if (matches.length) {
+      const i = await pickBox('Is this you?', 'If you have used this app before, pick your name so your entries stay together.',
+        matches.map((m) => m.full_name), "No, I'm someone new");
+      if (i >= 0) pick = matches[i].person_id;
+    }
+    if (!pick && name.split(' ').length < 2) return err('Type your first and last name.');
+    await API.join(code, name, pick);
     ME = await API.me();
     if (!ME) throw new Error('Not signed in');
     return true;
@@ -401,7 +425,8 @@ const nextStepHTML = () => `<div><div class="label">Add a next step (optional)</
   <div class="small">Something someone should do here later. It shows up for everyone until it is done.</div>
   <input id="nsdesc" class="field" placeholder="Ask the pastor about Sunday announcements" style="margin-top: 8px" autocomplete="off">
   <div class="chips" id="nstype" style="margin-top: 8px">${['Visit', 'Call', 'Message'].map((t) => chip(t, false, `data-v="${t}"`)).join('')}${chip('Any way', false, 'data-v="Any"')}</div>
-  <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px"><span class="small" style="white-space: nowrap">Do it by</span><input id="follow" class="field" type="date" style="flex: 1; min-width: 0"></div></div>`;
+  <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px"><span class="small" style="white-space: nowrap">Do it by</span><input id="follow" class="field" type="date" style="flex: 1; min-width: 0"></div>
+  <div class="small" id="follownote" style="margin-top: 4px"></div></div>`;
 // Returns null when the volunteer left it blank, { error } when half filled, or the step.
 function readNextStep() {
   if (!$('#nsdesc')) return null;
@@ -537,8 +562,27 @@ function wireWarmth() {
     const pick = warm ? 'Warm' : cold ? 'Cold' : null;
     $$('.chip', box).forEach((c) => c.setAttribute('aria-pressed', c.dataset.v === pick ? 'true' : 'false'));
     $('#warmthnote').textContent = pick ? `Suggested from your answers. Tap Hot if they were really into it.` : '';
+    followFromWarmth();
   };
   document.addEventListener('click', (e) => { if (e.target.closest('#outcome, #openvisit, #campaign, #collab')) setTimeout(suggest, 0); });
+  box.addEventListener('click', () => setTimeout(followFromWarmth, 0));
+  // Hot and Warm fill "Do it by" with 30 days from today, unless the volunteer already picked a date.
+  let autoDate = false;
+  const follow = $('#follow');
+  if (follow) follow.addEventListener('input', () => { autoDate = false; $('#follownote').textContent = ''; });
+  function followFromWarmth() {
+    if (!follow) return;
+    const w = picked(box);
+    if (w === 'Hot' || w === 'Warm') {
+      if (follow.value && !autoDate) return;
+      const d = new Date(); d.setDate(d.getDate() + 30);
+      follow.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      autoDate = true;
+      $('#follownote').textContent = `Filled in because this was ${w}: follow up within 30 days. Change the date, or clear it if no follow-up is needed.`;
+    } else if (autoDate) {
+      follow.value = ''; autoDate = false; $('#follownote').textContent = '';
+    }
+  }
 }
 // Saves the warmth after the entry is saved. A failure here does not undo the entry.
 async function saveWarmth(eventId) {

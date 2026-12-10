@@ -35,7 +35,9 @@ window.API = (() => {
         .eq('auth_user_id', s.user.id).eq('person_removed', false));
       return rows[0] || null;
     },
-    join: (code, name) => rpc('join_as_volunteer', { p_code: code, p_name: name }),
+    join: (code, name, personId = null) => rpc('join_as_volunteer', { p_code: code, p_name: name, p_person_id: personId }),
+    // Volunteers in the group whose names start like the one typed, for "Is this you?" on a new phone.
+    nameMatches: (code, name) => rpc('volunteer_name_matches', { p_code: code, p_name: name }),
 
     // The short lists that fill the buttons on each screen.
     async lookups() {
