@@ -1125,6 +1125,10 @@ const SCREENS = {
       <div class="searchwrap"><input id="q" class="field" type="search" placeholder="Search by name, or type a new place" autocomplete="off" enterkeyhint="search">
         <button type="button" class="addrow" id="addnew" hidden></button></div>
       <div id="due"></div>
+      <div><div class="label" style="margin: 0 0 6px">Places near</div>
+        <div class="nearrow"><input id="nearaddr" class="field" placeholder="An address or neighborhood" autocomplete="off" enterkeyhint="search" value="${esc(store.get('nearAddr', ''))}">
+          <button type="button" class="btn-sm" id="nearfind">Find</button></div>
+        <button type="button" class="linkbtn" id="nearme" hidden>Use my location instead</button></div>
       <div id="where" class="small"></div>
       <div class="chips small" id="grpchips"></div>
       <div id="list"><div class="loading">Finding places near you…</div></div></div>`;
@@ -1132,7 +1136,7 @@ const SCREENS = {
     API.nextStepsOpen({ p_step_types: [STEP_FOR_MODE[CTX.mode]] }).then((steps) => renderSteps($('#due'), steps, {
       title: `Next steps for ${{ visit: 'visits', call: 'calls', message: 'messages' }[CTX.mode]}`, show: 5, actions: false,
       onPick: (st) => { CTX.place = stepPlace(st); go('log'); } })).catch(() => {});
-    let here = null, lastSearch = null;
+    let here = null, lastSearch = null, nearLabel = null, gps = null;
     const opened = new Set();                             // headers the volunteer opened on this screen
     const hidden = new Set(store.get('hiddenGroups', []));  // groups hidden with the chips, remembered on this phone
     const tagsFor = (p) => {
@@ -1149,10 +1153,13 @@ const SCREENS = {
       if (!$('#list')) return;   // the volunteer already left this screen
       if ($('#due')) $('#due').hidden = !!search;   // matches go to the top while searching
       if (search) $('#where').textContent = 'Places on the list with that name.';
-      else if (here) $('#where').textContent = 'Places within a mile of you. Tap a kind of place to open it, or tap a chip to hide it.';
+      else if (here) $('#where').textContent = `Places within a mile of ${nearLabel ? nearLabel : 'you'}. Tap a kind of place to open it, or tap a chip to hide it.`;
+      else $('#where').textContent = 'Your location is not available, so every place is listed. To see places near somewhere, type it in Places near and tap Find. Tap a kind of place to open it, or tap a chip to hide it.';
       $('#list').innerHTML = '<div class="loading">Searching…</div>';
       try {
-        rows = await API.placesNearby({ p_lat: here && here.lat, p_lng: here && here.lng, p_search: search, p_max_miles: 1, p_limit: 100 });
+        // With no location and no search, every place is listed by kind.
+        rows = !search && !here ? await API.allPlaces()
+          : await API.placesNearby({ p_lat: here && here.lat, p_lng: here && here.lng, p_search: search, p_max_miles: 1, p_limit: 100 });
       } catch (e) { if ($('#list')) $('#list').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
       if (!$('#list')) return;
       lastSearch = search;
@@ -1214,12 +1221,29 @@ const SCREENS = {
     };
     $('#q').onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(timer); const q = $('#q').value.trim(); if (q.length >= 2) load(q); $('#q').blur(); } };
     $('#addnew').onclick = () => { clearTimeout(timer); CTX.here = here; CTX.newName = $('#q').value.trim(); go('addplace'); };
+    // Places near a typed address or neighborhood, instead of the phone's location.
+    const findNear = async () => {
+      const t = $('#nearaddr').value.trim();
+      if (t.length < 2) { $('#nearaddr').focus(); return; }
+      $('#nearfind').disabled = true; $('#where').textContent = 'Looking up that address…';
+      try {
+        const r = await API.geocode(/georgia|\bga\b/i.test(t) ? t : `${t}, Georgia`);
+        if (!r.length) { $('#where').textContent = 'That address was not found. Add a street number or a city, then tap Find.'; return; }
+        here = { lat: r[0].lat, lng: r[0].lng }; nearLabel = r[0].street || r[0].label.split(',').slice(0, 2).join(',');
+        store.set('nearAddr', t); $('#nearme').hidden = !gps; $('#q').value = ''; $('#addnew').hidden = true;
+        load();
+      } catch (e) { $('#where').textContent = plain(e); }
+      finally { if ($('#nearfind')) $('#nearfind').disabled = false; }
+    };
+    $('#nearfind').onclick = findNear;
+    $('#nearaddr').onkeydown = (e) => { if (e.key === 'Enter') { $('#nearaddr').blur(); findNear(); } };
+    $('#nearme').onclick = () => { here = gps; nearLabel = null; $('#nearme').hidden = true; load(); };
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (p) => { here = { lat: p.coords.latitude, lng: p.coords.longitude }; if (!$('#q').value.trim()) load(); },
-        () => { $('#where').textContent = 'Your location is not available, so search by name.'; $('#list').innerHTML = ''; },
+        (p) => { gps = { lat: p.coords.latitude, lng: p.coords.longitude }; if (nearLabel) { $('#nearme').hidden = false; return; } here = gps; if (!$('#q').value.trim()) load(); },
+        () => { if (!nearLabel && !$('#q').value.trim()) load(); },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
-    } else { $('#where').textContent = 'Search by name.'; $('#list').innerHTML = ''; }
+    } else load();
   },
 
   // ---------- Adding a place that is not on the list ----------

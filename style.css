@@ -233,3 +233,6 @@ details.grp .placerow:last-child { border-bottom: none; }
 .checkin[hidden], .nextpick[hidden] { display: none; }
 .nextpick { margin: 0 0 8px 32px; }
 .stepedit { width: 100%; }
+/* "Places near" box on the place picker. */
+.nearrow { display: flex; gap: 8px; }
+.nearrow .field { flex: 1; min-width: 0; }

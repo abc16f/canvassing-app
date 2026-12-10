@@ -124,6 +124,26 @@ window.API = (() => {
     },
     addContact: (a) => rpc('add_contact', a),
     placesNearby: (a) => rpc('places_nearby', a),
+    // Every place on the list, in the same shape as placesNearby, for when the phone's location is not available.
+    async allPlaces() {
+      const page = async (q) => { const out = []; for (let at = 0; ; at += 1000) { const r = await run(q().range(at, at + 999)); out.push(...r); if (r.length < 1000) return out; } };
+      const [places, events] = await Promise.all([
+        page(() => sb.from('place').select('place_id, place_name, street_address, city, place_phone, needs_check, still_open, place_type(place_type_name, place_group(place_group_name, good_for_walk_ins))').order('place_name')),
+        page(() => sb.from('event').select('place_id, event_type, datetime_start').in('event_type', ['visit', 'phone call', 'message']).not('place_id', 'is', null).order('event_id'))]);
+      const day = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+      const last = {};
+      events.forEach((e) => {
+        if (!e.datetime_start) return;
+        const k = { visit: 'v', 'phone call': 'c', message: 'm' }[e.event_type], d = day(e.datetime_start), l = last[e.place_id] || (last[e.place_id] = {});
+        if (!l[k] || d > l[k]) l[k] = d;
+      });
+      return places.filter((p) => p.place_type && p.place_type.place_group && p.place_type.place_group.place_group_name !== 'Houses' && p.still_open !== 'No')
+        .map((p) => ({ place_id: p.place_id, place_name: p.place_name, place_type_name: p.place_type.place_type_name,
+          place_group_name: p.place_type.place_group.place_group_name, good_for_walk_ins: p.place_type.place_group.good_for_walk_ins,
+          street_address: p.street_address, city: p.city, place_phone: p.place_phone, miles: null, needs_check: p.needs_check,
+          last_visit_on: (last[p.place_id] || {}).v || null, last_call_on: (last[p.place_id] || {}).c || null, last_message_on: (last[p.place_id] || {}).m || null }))
+        .sort((a, b) => a.place_group_name.localeCompare(b.place_group_name) || a.place_name.localeCompare(b.place_name));
+    },
     similarPlaces: (a) => rpc('similar_places', a),
     addPlace: (a) => rpc('add_place', a),
     logPhoneCall: (a) => rpc('log_phone_call', a),
