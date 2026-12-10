@@ -31,9 +31,9 @@ window.API = (() => {
     async me() {
       const s = await this.session();
       if (!s) return null;
-      const rows = await run(sb.from('person').select('person_id, full_name')
-        .eq('auth_user_id', s.user.id).eq('person_removed', false));
-      return rows[0] || null;
+      // Works on any of the person's phones, not just the first one.
+      const rows = await rpc('my_person', {});
+      return (rows && rows[0]) || null;
     },
     join: (code, name, personId = null) => rpc('join_as_volunteer', { p_code: code, p_name: name, p_person_id: personId }),
     // Volunteers in the group whose names start like the one typed, for "Is this you?" on a new phone.
