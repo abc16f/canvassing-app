@@ -700,13 +700,14 @@ function callList(box) {
     if (!rows.length) { box.innerHTML = ''; return; }
     box.innerHTML = `<div class="stepcard"><div class="steptitle">Who to call next <span class="mut">· ${rows.length} places, in order</span></div>
       ${rows.slice(0, show).map((r, i) => {
-        const other = r.claimed_by && !r.claimed_by_me;
-        return `<div class="callrow${other ? ' taken' : ''}" data-i="${i}"><span class="num">${i + 1}</span>
+        const done = r.last_contact_on === isoDay(new Date());   // someone already reached out today
+        const other = !done && r.claimed_by && !r.claimed_by_me;
+        return `<div class="callrow${other || done ? ' taken' : ''}" data-i="${i}"><span class="num">${done ? '✓' : i + 1}</span>
           <button type="button" class="callmain"><span class="sp">${esc(r.place_name)}</span>
             <span class="sd">${r.warmth === 'Hot' || r.warmth === 'Warm' ? `<span class="pill w${r.warmth.toLowerCase()}">${r.warmth}</span>` : ''}<span class="pill tier${r.tier}">${TIER[r.tier]}</span>${r.tier <= 2 && r.why ? esc(r.why) + (r.due_on ? ` · due ${fmtDay(r.due_on)}` : '') : ''}</span>
             <span class="sd">${esc(r.place_type_name)}${r.neighborhood_or_town_name ? ' · ' + esc(r.neighborhood_or_town_name) : ''}${r.place_phone ? ' · ' + esc(r.place_phone) : ' · no phone yet'}</span>
             ${other ? `<span class="sd claimnote">Claimed today by ${esc(r.claimed_by)}</span>` : ''}</button>
-          ${other ? '' : `<button type="button" class="btn-sm ${r.claimed_by_me ? '' : 'quiet'}" data-claim="${i}">${r.claimed_by_me ? 'Claimed ✓' : 'Claim'}</button>`}</div>`;
+          ${done ? '<span class="pill done">Contacted today</span>' : other ? '' : `<button type="button" class="btn-sm ${r.claimed_by_me ? '' : 'quiet'}" data-claim="${i}">${r.claimed_by_me ? 'Claimed ✓' : 'Claim'}</button>`}</div>`;
       }).join('')}
       ${rows.length > show ? `<button type="button" class="linkbtn" id="callmore">Show 10 more</button>` : ''}
       <div class="small" style="margin-top: 6px">Claim a place to keep it yours for the rest of today, so nobody else calls it.</div></div>`;
