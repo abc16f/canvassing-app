@@ -602,8 +602,8 @@ function loadPlaceSteps(placeId, noun) {
     if (!steps.length || !box) return;
     box.innerHTML = `<div class="stepcard"><div class="steptitle">Did this ${noun} take care of any of these?</div>
       <div class="small" style="margin-bottom: 4px">Open next steps here. Tick the ones that are done.</div>
-      ${steps.map((st) => `<label class="stepcheck"><input type="checkbox" value="${st.place_next_step_id}">
-        <span>${dueLabel(st)}<b>${esc(st.place_next_step_description)}</b>
+      ${steps.map((st) => `<label class="stepcheck"><input type="checkbox" value="${st.place_next_step_id}"${st.queued && (st.step_type === 'Any' || st.step_type === STEP_FOR_MODE[CTX.mode]) ? ' checked' : ''}>
+        <span>${dueLabel(st)}${st.queued ? '<span class="pill tier1">In the queue</span>' : ''}<b>${esc(st.place_next_step_description)}</b>
         <span class="sd">${st.step_type === 'Any' ? 'Any way' : st.step_type}${st.contact_name ? ` · ask for ${esc(st.contact_name)}` : ''}</span></span></label>
         ${st.commitment_name === 'Petition box' ? `<div class="nextpick" data-for="${st.place_next_step_id}" data-c="${st.commitment_id}" hidden>
           <div class="small">Next pickup, added to next steps. Change it, or clear it if the box is gone.</div>
@@ -688,6 +688,55 @@ async function saveWarmth(eventId) {
   catch (e) { toast('Saved, but how warm it was was not: ' + plain(e), 5000); }
 }
 
+// ---------- The numbered call list ----------
+const callPlace = (r) => ({ place_id: r.place_id, place_name: r.place_name, street_address: r.street_address, city: r.city, place_phone: r.place_phone });
+const TIER = { 1: 'In the queue', 2: 'Follow-up due', 3: 'Never contacted', 4: 'Longest since contact' };
+// Queued places first, then follow-ups that are due (Hot and Warm first), then never contacted, then the longest since contact.
+// Anyone can claim a place for the rest of the day, so two people don't call it.
+function callList(box) {
+  let rows = [], show = 10;
+  const draw = () => {
+    if (!box) return;
+    if (!rows.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="stepcard"><div class="steptitle">Who to call next <span class="mut">· ${rows.length} places, in order</span></div>
+      ${rows.slice(0, show).map((r, i) => {
+        const other = r.claimed_by && !r.claimed_by_me;
+        return `<div class="callrow${other ? ' taken' : ''}" data-i="${i}"><span class="num">${i + 1}</span>
+          <button type="button" class="callmain"><span class="sp">${esc(r.place_name)}</span>
+            <span class="sd">${r.warmth === 'Hot' || r.warmth === 'Warm' ? `<span class="pill w${r.warmth.toLowerCase()}">${r.warmth}</span>` : ''}<span class="pill tier${r.tier}">${TIER[r.tier]}</span>${r.tier <= 2 && r.why ? esc(r.why) + (r.due_on ? ` · due ${fmtDay(r.due_on)}` : '') : ''}</span>
+            <span class="sd">${esc(r.place_type_name)}${r.neighborhood_or_town_name ? ' · ' + esc(r.neighborhood_or_town_name) : ''}${r.place_phone ? ' · ' + esc(r.place_phone) : ' · no phone yet'}</span>
+            ${other ? `<span class="sd claimnote">Claimed today by ${esc(r.claimed_by)}</span>` : ''}</button>
+          ${other ? '' : `<button type="button" class="btn-sm ${r.claimed_by_me ? '' : 'quiet'}" data-claim="${i}">${r.claimed_by_me ? 'Claimed ✓' : 'Claim'}</button>`}</div>`;
+      }).join('')}
+      ${rows.length > show ? `<button type="button" class="linkbtn" id="callmore">Show 10 more</button>` : ''}
+      <div class="small" style="margin-top: 6px">Claim a place to keep it yours for the rest of today, so nobody else calls it.</div></div>`;
+    if ($('#callmore')) $('#callmore').onclick = () => { show += 10; draw(); };
+    box.onclick = async (e) => {
+      const c = e.target.closest('[data-claim]');
+      if (c) {
+        const r = rows[+c.dataset.claim]; c.disabled = true;
+        try {
+          if (r.claimed_by_me) { await API.unclaimPlace(r.place_id); r.claimed_by = null; r.claimed_by_me = false; }
+          else { await API.claimPlace(r.place_id); r.claimed_by = ME.full_name; r.claimed_by_me = true; }
+        } catch (err) { toast(plain(err), 4000); rows = await API.callPriority(); }
+        draw(); return;
+      }
+      const row = e.target.closest('.callmain'); if (!row) return;
+      CTX.place = callPlace(rows[+row.closest('.callrow').dataset.i]); go('log');
+    };
+  };
+  API.callPriority().then((r) => { rows = r; draw(); }).catch(() => {});
+}
+// After a saved call: the first place on the list that nobody else claimed and nobody contacted today.
+async function nextCallPlace(justCalled) {
+  try {
+    const today = isoDay(new Date());
+    const r = (await API.callPriority()).find((x) => x.place_id !== justCalled && !(x.claimed_by && !x.claimed_by_me) && x.last_contact_on !== today);
+    return r ? callPlace(r) : null;
+  } catch (e) { toast(plain(e), 4000); return null; }
+}
+const fmtDay = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
 const SCREENS = {
   // ---------- Getting in ----------
   code(msg = '') {
@@ -724,6 +773,8 @@ const SCREENS = {
         <button class="option" data-mode="message"><b>Log a message</b><span>An email, web form, or text, sent or answered</span></button></div>
       <div><div class="label">Want help choosing where to go?</div>
         <button class="option" id="plan"><b>Plan a route for me</b><span>The app picks nearby places and puts them in order</span></button></div>
+      ${ME && ME.person_type === 'organizer' ? `<div><div class="label">Organizers</div>
+        <button class="option" id="queue"><b>Add places to the queue</b><span>Pick places on a map or list for volunteers to call, visit, or message</span></button></div>` : ''}
       <a href="https://www.mobilize.us/" target="_blank" rel="noopener" style="font-size: 13px; padding: 0 2px">Sign up for an organized event on Mobilize</a>
       <div id="msg">${msg ? `<div class="err">${esc(msg)}</div>` : ''}</div></div>`;
     if ($('#resume')) $('#resume').onclick = () => go('visit');
@@ -737,6 +788,7 @@ const SCREENS = {
       if (ok) { CTX = { mode: b.dataset.mode, place: null }; go('pick'); }
     });
     $('#plan').onclick = async () => { busy(true); const ok = await ensureJoined('#msg'); busy(false); if (ok) go('nearme'); };
+    if ($('#queue')) $('#queue').onclick = () => go('queue');
     // Coming up: the most urgent next steps anywhere, with what to do about each.
     if (ME) API.nextStepsOpen({}).then((steps) => renderSteps($('#coming'), steps, { title: 'Coming up',
       onPick: (st, mode) => { CTX = { mode, place: stepPlace(st) }; go('log'); } })).catch(() => {});
@@ -1125,15 +1177,18 @@ const SCREENS = {
       <div class="searchwrap"><input id="q" class="field" type="search" placeholder="Search by name, or type a new place" autocomplete="off" enterkeyhint="search">
         <button type="button" class="addrow" id="addnew" hidden></button></div>
       <div id="due"></div>
+      ${CTX.mode === 'call' ? '<div class="label" style="margin: 4px 0 0">Or browse all places</div>' : ''}
       <div><div class="label" style="margin: 0 0 6px">Places near</div>
         <div class="nearrow"><input id="nearaddr" class="field" placeholder="An address or neighborhood" autocomplete="off" enterkeyhint="search" value="${esc(store.get('nearAddr', ''))}">
           <button type="button" class="btn-sm" id="nearfind">Find</button></div>
         <button type="button" class="linkbtn" id="nearme" hidden>Use my location instead</button></div>
       <div id="where" class="small"></div>
+      ${CTX.mode === 'visit' ? `<label class="toggle"><input type="checkbox" id="fresh"${store.get('freshOnly', false) ? ' checked' : ''}> Not visited in the last 30 days</label>` : ''}
       <div class="chips small" id="grpchips"></div>
       <div id="list"><div class="loading">Finding places near you…</div></div></div>`;
     // Next steps this kind of work can do, soonest first; tapping one opens the form for that place.
-    API.nextStepsOpen({ p_step_types: [STEP_FOR_MODE[CTX.mode]] }).then((steps) => renderSteps($('#due'), steps, {
+    if (CTX.mode === 'call') callList($('#due'));
+    else API.nextStepsOpen({ p_step_types: [STEP_FOR_MODE[CTX.mode]] }).then((steps) => renderSteps($('#due'), steps, {
       title: `Next steps for ${{ visit: 'visits', call: 'calls', message: 'messages' }[CTX.mode]}`, show: 5, actions: false,
       onPick: (st) => { CTX.place = stepPlace(st); go('log'); } })).catch(() => {});
     let here = null, lastSearch = null, nearLabel = null, gps = null;
@@ -1187,7 +1242,10 @@ const SCREENS = {
         return;
       }
       const groups = [];
+      // Visits can hide places someone walked into in the last 30 days.
+      const fresh = $('#fresh') && $('#fresh').checked, cutoff = isoDay(new Date(Date.now() - 30 * 864e5));
       rows.forEach((p, i) => {
+        if (fresh && p.last_visit_on && p.last_visit_on >= cutoff) return;
         let g = groups.find((x) => x.name === p.place_group_name);
         if (!g) groups.push(g = { name: p.place_group_name, items: [] });
         g.items.push(rowHTML(p, i));
@@ -1206,6 +1264,7 @@ const SCREENS = {
       store.set('hiddenGroups', [...hidden]);
       render();
     };
+    if ($('#fresh')) $('#fresh').onchange = () => { store.set('freshOnly', $('#fresh').checked); render(); };
     $('#list').onclick = (e) => {
       const b = e.target.closest('.placerow'); if (!b) return;
       CTX.place = rows[+b.dataset.i]; go('log');
@@ -1430,10 +1489,136 @@ const SCREENS = {
         await saveNextPickups(picks.list, p.place_id, ev);
         await saveWarmth(ev);
       } catch (e) { $('#save').disabled = false; $('#msg').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
-      const i = await mascot('done', m.saved, `${esc(p.place_name)} is logged.`, [`Log another ${m.noun}`, 'Home']);
+      const btns = CTX.mode === 'call' ? ['Next place on the call list', `Log another ${m.noun}`, 'Home'] : [`Log another ${m.noun}`, 'Home'];
+      const i = await mascot('done', m.saved, `${esc(p.place_name)} is logged.`, btns);
       window.scrollTo(0, 0);
-      CTX.place = null; go(i === 0 ? 'pick' : 'start');
+      if (CTX.mode === 'call' && i === 0) { app.innerHTML = topbar(m.verb, { back: 'start' }) + '<div class="loading">Finding the next place…</div>'; const nx = await nextCallPlace(p.place_id); if (nx) { CTX.place = nx; go('log'); return; } toast('The call list is empty.', 4000); }
+      const again = CTX.mode === 'call' ? i === 1 : i === 0;
+      CTX.place = null; go(again ? 'pick' : 'start');
     };
+  },
+
+
+  // ---------- Organizers: add places to the queue ----------
+  // Every place, filtered, on a map and a list. Picked places become open next steps for volunteers.
+  async queue() {
+    app.innerHTML = topbar('Add places to the queue', { back: 'start' }) + '<div class="loading">Loading every place…</div>';
+    let all, LK;
+    try { [all, LK] = await Promise.all([API.organizerPlaces(), lookups()]); }
+    catch (e) { app.innerHTML = topbar('Add places to the queue', { back: 'start' }) + `<div class="body"><div class="err">${esc(plain(e))}</div></div>`; return; }
+    const groups = [...new Set(all.map((p) => p.place_group_name))].sort();
+    const areas = [...new Set(all.map((p) => p.neighborhood_or_town_name).filter(Boolean))].sort();
+    const outcomes = [...new Set(all.flatMap((p) => (p.last_outcome || '').split('; ')).filter(Boolean))].sort();
+    const f = { area: '', kinds: new Set(groups), warm: new Set(['Hot', 'Warm', 'Cold', 'Never']), since: 'any', outcome: '', phone: false, email: false, chain: 'any', homes: false, sort: 'name' };
+    const chosen = new Set();
+    let show = 50, map = null, layer = null;
+    const COLORS = { Hot: '#C0392B', Warm: '#D68910', Cold: '#7F8C8D', Never: '#4A3AA8' };
+    const warmOf = (p) => (p.last_contact_on ? (p.warmth || 'Cold') : 'Never');
+    const daysSince = (d) => (d ? Math.floor((Date.now() - new Date(d + 'T12:00:00')) / 864e5) : null);
+    app.innerHTML = topbar('Add places to the queue', { back: 'start' }) + `<div class="body" style="gap: 14px">
+      <div class="small">Filter the places, pick them on the map or the list, then add them to the queue at the bottom. Volunteers see them as next steps.</div>
+      <div class="qfilters">
+        <div><div class="label">Neighborhood or town</div><input id="qarea" class="field" list="qareas" placeholder="All areas — start typing" autocomplete="off"><datalist id="qareas">${areas.map((a) => `<option value="${esc(a)}">`).join('')}</datalist></div>
+        <div><div class="label">Kind of place</div><div class="chips" id="qkinds">${groups.map((g) => chip(g, true, `data-k="${esc(g)}"`)).join('')}</div></div>
+        <div><div class="label">Warmth</div><div class="chips" id="qwarm">${['Hot', 'Warm', 'Cold'].map((w) => chip(w, true, `data-w="${w}"`)).join('')}${chip('Never contacted', true, 'data-w="Never"')}</div></div>
+        <div class="qrow">
+          <div><div class="label">Last contact</div><select id="qsince" class="field"><option value="any">Any time</option><option value="never">Never</option><option value="30">More than 1 month ago</option><option value="91">More than 3 months ago</option><option value="182">More than 6 months ago</option></select></div>
+          <div><div class="label">Last visit went</div><select id="qout" class="field"><option value="">Any way</option>${outcomes.map((o) => `<option>${esc(o)}</option>`).join('')}<option value="-Not interested">Hide Not interested</option></select></div>
+        </div>
+        <div class="qrow">
+          <div><div class="label">Chains</div><select id="qchain" class="field"><option value="any">Include chains</option><option value="hide">Hide chains</option><option value="only">Chains only</option></select></div>
+          <div><div class="label">Sort the list by</div><select id="qsort" class="field"><option value="name">Name</option><option value="homes">Most homes inside</option><option value="oldest">Longest since contact</option></select></div>
+        </div>
+        <div class="chips" id="qmore">${chip('Has a phone', false, 'data-m="phone"')}${chip('Has an email or contact form', false, 'data-m="email"')}${chip('Has homes inside', false, 'data-m="homes"')}</div>
+      </div>
+      <div id="qmap" class="stepmap" style="height: 340px"></div>
+      <div class="small">Red is Hot, amber is Warm, gray is Cold, and purple is never contacted. Tap a pin to see the place and pick it.</div>
+      <div id="qcount" class="small"></div>
+      <div id="qlist"></div>
+      <div class="qbar card">
+        <div class="label" id="qpicked">0 places picked</div>
+        <div class="chips" id="qhow">${['Call', 'Visit', 'Message'].map((t, i) => chip(t, i === 0, `data-v="${t}"`)).join('')}${chip('Any way', false, 'data-v="Any"')}</div>
+        <div style="display: flex; align-items: center; gap: 8px"><span class="small" style="white-space: nowrap">Due date</span><input id="qdue" class="field" type="date" style="flex: 1; min-width: 0"></div>
+        <div class="small">Optional. Blank means due today.</div>
+        <input id="qnote" class="field" placeholder="Note for volunteers (optional), such as Ask about the poster" autocomplete="off">
+        <button class="btn" id="qadd" disabled>Add to the queue</button>
+        <div id="qmsg"></div></div></div>`;
+    singleChoice($('#qhow'));
+    const picked_how = () => picked($('#qhow')) || 'Call';
+    const shown = () => {
+      const out = all.filter((p) => {
+        const w = warmOf(p), d = daysSince(p.last_contact_on);
+        if (f.area && p.neighborhood_or_town_name !== f.area) return false;
+        if (!f.kinds.has(p.place_group_name) || !f.warm.has(w)) return false;
+        if (f.since === 'never' && p.last_contact_on) return false;
+        if (/^\d+$/.test(f.since) && d !== null && d <= +f.since) return false;
+        if (f.outcome === '-Not interested' && (p.last_outcome || '').includes('Not interested')) return false;
+        if (f.outcome && f.outcome[0] !== '-' && !(p.last_outcome || '').split('; ').includes(f.outcome)) return false;
+        if (f.phone && !p.place_phone) return false;
+        if (f.email && !p.has_email) return false;
+        if (f.homes && !p.homes_inside) return false;
+        const chain = (p.chain_or_privately_owned || '') === 'Chain';
+        if ((f.chain === 'hide' && chain) || (f.chain === 'only' && !chain)) return false;
+        return true;
+      });
+      if (f.sort === 'homes') out.sort((a, b) => (b.homes_inside || 0) - (a.homes_inside || 0));
+      if (f.sort === 'oldest') out.sort((a, b) => (a.last_contact_on || '') < (b.last_contact_on || '') ? -1 : 1);
+      return out;
+    };
+    const cardHTML = (p) => `<b>${esc(p.place_name)}</b><br>${esc(p.place_type_name)}${p.neighborhood_or_town_name ? ' · ' + esc(p.neighborhood_or_town_name) : ''}
+      ${p.place_phone ? `<br><a href="tel:${esc(p.place_phone.replace(/[^0-9+]/g, ''))}">${esc(p.place_phone)}</a>` : '<br>No phone on file'}
+      <br>${p.last_contact_on ? `Last contact ${fmtDay(p.last_contact_on)}, ${p.last_contact_on.slice(0, 4)}${p.last_outcome ? ' · ' + esc(p.last_outcome) : ''}` : 'Never contacted'}
+      ${p.homes_inside ? `<br>${p.homes_inside} homes inside` : ''}${p.queued_open ? `<br>Already queued: ${esc(p.queued_open)}` : ''}${p.claimed_by ? `<br>Claimed today by ${esc(p.claimed_by)}` : ''}
+      <br><button type="button" class="btn-sm" data-pin="${p.place_id}">${chosen.has(p.place_id) ? 'Unpick' : 'Pick this place'}</button>`;
+    const togglePick = (id) => { if (chosen.has(id)) chosen.delete(id); else chosen.add(id); draw(false); };
+    function draw(moveMap = true) {
+      const list = shown();
+      $('#qcount').textContent = `${list.length} places match. ${list.filter((p) => p.latitude === null).length} of them have no map location, so they are only in the list.`;
+      $('#qlist').innerHTML = `<div style="display: flex; gap: 8px; margin-bottom: 6px"><button type="button" class="btn-sm" id="qall">Pick all ${list.length} shown</button><button type="button" class="btn-sm quiet" id="qnone">Clear picks</button></div>`
+        + list.slice(0, show).map((p) => `<label class="stepcheck"><input type="checkbox" value="${p.place_id}"${chosen.has(p.place_id) ? ' checked' : ''}>
+          <span><span class="pill" style="background: ${COLORS[warmOf(p)]}; color: #fff">${warmOf(p) === 'Never' ? 'Never contacted' : warmOf(p)}</span><b>${esc(p.place_name)}</b>
+          <span class="sd">${esc(p.place_type_name)}${p.neighborhood_or_town_name ? ' · ' + esc(p.neighborhood_or_town_name) : ''}${p.place_phone ? ' · ' + esc(p.place_phone) : ''}${p.homes_inside ? ` · ${p.homes_inside} homes` : ''}${p.last_contact_on ? ` · last contact ${fmtDay(p.last_contact_on)}, ${p.last_contact_on.slice(0, 4)}` : ''}${p.queued_open ? ' · already queued' : ''}</span></span></label>`).join('')
+        + (list.length > show ? `<button type="button" class="linkbtn" id="qshow">Show 50 more</button>` : '');
+      $('#qall').onclick = () => { list.forEach((p) => chosen.add(p.place_id)); draw(false); };
+      $('#qnone').onclick = () => { chosen.clear(); draw(false); };
+      if ($('#qshow')) $('#qshow').onclick = () => { show += 50; draw(false); };
+      $('#qpicked').textContent = `${chosen.size} ${chosen.size === 1 ? 'place' : 'places'} picked`;
+      $('#qadd').disabled = !chosen.size;
+      if (window.L) {
+        if (!map) { map = window.L.map('qmap'); window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map); }
+        if (layer) layer.remove();
+        layer = window.L.layerGroup().addTo(map);
+        const pts = [];
+        list.forEach((p) => {
+          if (p.latitude === null) return;
+          pts.push([p.latitude, p.longitude]);
+          window.L.circleMarker([p.latitude, p.longitude], { radius: chosen.has(p.place_id) ? 9 : 6, color: chosen.has(p.place_id) ? '#111' : '#fff', weight: chosen.has(p.place_id) ? 3 : 1,
+            fillColor: COLORS[warmOf(p)], fillOpacity: 0.9 }).bindPopup(() => cardHTML(p)).addTo(layer);
+        });
+        if (moveMap) { if (pts.length) map.fitBounds(pts, { padding: [20, 20], maxZoom: 15 }); else map.setView([33.75, -84.39], 11); }
+      }
+    }
+    $('#qmap').addEventListener('click', (e) => { const b = e.target.closest('[data-pin]'); if (b) { togglePick(+b.dataset.pin); if (map) map.closePopup(); } });
+    $('#qlist').addEventListener('change', (e) => { if (e.target.type === 'checkbox') togglePick(+e.target.value); });
+    $('#qarea').oninput = () => { const v = $('#qarea').value.trim(); if (!v || areas.includes(v)) { f.area = v; show = 50; draw(); } };
+    $('#qkinds').onclick = (e) => { const c = e.target.closest('.chip'); if (!c) return; const k = c.dataset.k; if (f.kinds.has(k)) f.kinds.delete(k); else f.kinds.add(k); c.setAttribute('aria-pressed', f.kinds.has(k)); draw(); };
+    $('#qwarm').onclick = (e) => { const c = e.target.closest('.chip'); if (!c) return; const w = c.dataset.w; if (f.warm.has(w)) f.warm.delete(w); else f.warm.add(w); c.setAttribute('aria-pressed', f.warm.has(w)); draw(); };
+    $('#qmore').onclick = (e) => { const c = e.target.closest('.chip'); if (!c) return; const m = c.dataset.m; f[m] = !f[m]; c.setAttribute('aria-pressed', f[m]); draw(); };
+    $('#qsince').onchange = (e) => { f.since = e.target.value; draw(); };
+    $('#qout').onchange = (e) => { f.outcome = e.target.value; draw(); };
+    $('#qchain').onchange = (e) => { f.chain = e.target.value; draw(); };
+    $('#qsort').onchange = (e) => { f.sort = e.target.value; draw(false); };
+    $('#qadd').onclick = async () => {
+      $('#qadd').disabled = true; $('#qmsg').innerHTML = '';
+      try {
+        const n = await API.queuePlaces({ p_place_ids: [...chosen], p_step_type: picked_how(),
+          p_description: $('#qnote').value.trim() || null, p_due_on: $('#qdue').value || null });
+        const skipped = chosen.size - n;
+        toast(`Added ${n} ${n === 1 ? 'place' : 'places'} to the queue.${skipped ? ` ${skipped} ${skipped === 1 ? 'was' : 'were'} already queued that way.` : ''}`, 5000);
+        chosen.clear(); all = await API.organizerPlaces(); draw(false);
+      } catch (err) { $('#qmsg').innerHTML = `<div class="err">${esc(plain(err))}</div>`; $('#qadd').disabled = false; }
+    };
+    draw();
   },
 
 };

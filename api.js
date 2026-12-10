@@ -124,6 +124,12 @@ window.API = (() => {
     },
     addContact: (a) => rpc('add_contact', a),
     placesNearby: (a) => rpc('places_nearby', a),
+    // The numbered call list, claims, and the organizer queue.
+    callPriority: () => rpc('call_priority', {}),
+    claimPlace: (id) => rpc('claim_place', { p_place_id: id }),
+    unclaimPlace: (id) => rpc('unclaim_place', { p_place_id: id }),
+    organizerPlaces: () => rpc('organizer_places', {}),
+    queuePlaces: (a) => rpc('queue_places', a),
     // Every place on the list, in the same shape as placesNearby, for when the phone's location is not available.
     async allPlaces() {
       const page = async (q) => { const out = []; for (let at = 0; ; at += 1000) { const r = await run(q().range(at, at + 999)); out.push(...r); if (r.length < 1000) return out; } };

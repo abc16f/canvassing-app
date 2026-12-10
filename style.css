@@ -236,3 +236,22 @@ details.grp .placerow:last-child { border-bottom: none; }
 /* "Places near" box on the place picker. */
 .nearrow { display: flex; gap: 8px; }
 .nearrow .field { flex: 1; min-width: 0; }
+/* Numbered call list. */
+.callrow { display: flex; align-items: flex-start; gap: 10px; border-top: 1px solid var(--line); padding: 9px 0; }
+.steptitle + .callrow { border-top: none; }
+.callrow .num { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--acc); color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 2px; }
+.callrow .callmain { flex: 1; min-width: 0; text-align: left; background: none; border: none; padding: 0; cursor: pointer; color: var(--ink); font: inherit; }
+.callrow .sp { display: block; font-size: 15px; font-weight: 600; }
+.callrow .sd { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.callrow .sd .pill { margin-right: 6px; }
+.callrow.taken { opacity: 0.55; }
+.claimnote { font-style: italic; }
+.pill.tier1 { background: #E8E4FA; color: #3D2F8F; }
+.pill.tier2 { background: #FAEEDA; color: #854F0B; }
+.pill.tier3, .pill.tier4 { background: #EEF0F2; color: #4A5560; }
+.toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.toggle input { width: 18px; height: 18px; }
+/* Organizer queue page. */
+.qfilters { display: flex; flex-direction: column; gap: 12px; }
+.qrow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.qbar { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 8px; z-index: 500; box-shadow: 0 -4px 12px rgba(0,0,0,0.08); }
