@@ -44,7 +44,7 @@ window.API = (() => {
       const [groups, outcomes, commitments, answers, roles, msgTypes, types] = await Promise.all([
         run(sb.from('place_group').select('place_group_id, place_group_name, good_for_walk_ins, sort_order').order('sort_order')),
         run(sb.from('visit_outcome').select('visit_outcome_id, visit_outcome_name, sort_order').order('sort_order')),
-        run(sb.from('commitment').select('commitment_id, commitment_name, sort_order').order('sort_order')),
+        run(sb.from('commitment').select('commitment_id, commitment_name, sort_order, check_in_text, check_in_days').order('sort_order')),
         run(sb.from('commitment_answer').select('commitment_answer_id, commitment_answer_name, sort_order').order('sort_order')),
         run(sb.from('person_role').select('person_role_id, person_role_name, sort_order').order('sort_order')),
         run(sb.from('message_type').select('message_type_id, message_type_name, sort_order').order('sort_order')),
@@ -92,6 +92,7 @@ window.API = (() => {
     addNextStep: (a) => rpc('add_place_next_step', a),
     closeNextSteps: (a) => rpc('close_place_next_steps', a),
     setWarmth: (a) => rpc('set_event_warmth', a),
+    changeNextStep: (a) => rpc('change_place_next_step', a),
     markNextStepNotNeeded: (id) => rpc('mark_place_next_step_not_needed', { p_place_next_step_id: id }),
     setPlaceContact: (a) => rpc('set_place_contact', a),
     // Current contact details for one place.

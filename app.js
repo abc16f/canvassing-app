@@ -177,6 +177,7 @@ function applyAnswers(a) {
     const box = $$('.commit').find((x) => $('.label', x).textContent.trim() === c.item);
     chipIn(box && $('[data-c]', box), c.answer);
   });
+  if ((a.commitments || []).length) refreshCheckins();
   field('#left', a.left_behind); chipIn($('#back'), a.come_back); field('#follow', a.follow_up_by);
   if (a.follow_up_by) field('#nsdesc', 'Follow up');
   chipIn($('#openvisit'), a.open_to_a_visit); chipIn($('#apptreq'), yes(a.appointment_required));
@@ -244,27 +245,74 @@ function wireHours() {
 const visitFieldsHTML = (LK) => `${micHTML('what happened')}${contactHTML(LK)}
   <div><div class="label">What happened?</div><div class="small">Tap all that apply.</div><div class="chips" id="outcome">${LK.outcomes.map((o) => chip(o.visit_outcome_name.replace(/ \(see Commitments\)/, ''), false, `data-v="${o.visit_outcome_id}"`)).join('')}</div></div>
   <div><div class="label">What did they agree to?</div><div class="small">Skip any that did not come up.</div>
-    ${LK.commitments.map((c) => `<div class="commit"><div class="label">${esc(c.commitment_name)}</div><div class="chips" data-c="${c.commitment_id}">
-      ${LK.answers.map((a) => chip(a.commitment_answer_name, false, `data-v="${a.commitment_answer_id}"`)).join('')}</div></div>`).join('')}</div>
+    ${commitRowsHTML(LK)}</div>
   <div><div class="label">What did you leave behind?</div><input id="left" class="field" placeholder="Flyer, poster, sign-up sheet"></div>
   <div><div class="label">When should someone come back?</div><div class="chips" id="back">${['This week', 'Next week', 'Later', 'No need'].map((x) => chip(x, false, `data-v="${x}"`)).join('')}</div></div>
   ${hoursHTML()}
   <div><div class="label">General notes</div><textarea id="notes" class="field" placeholder="Anything else about this visit"></textarea></div>
   ${warmthHTML()}${nextStepHTML()}`;
+// Commitments: one row per kind, with Agreed, Maybe, and Declined. Agreed or Maybe opens a check-in under it,
+// filled in from the usual wording and days, which the volunteer can reword, re-date, or clear.
+const commitRowsHTML = (LK) => LK.commitments.map((c) => `<div class="commit" data-txt="${esc(c.check_in_text || '')}" data-days="${c.check_in_days ?? ''}">
+  <div class="label">${esc(c.commitment_name)}</div><div class="chips" data-c="${c.commitment_id}">
+  ${LK.answers.map((a) => chip(a.commitment_answer_name, false, `data-v="${a.commitment_answer_id}" data-a="${esc(a.commitment_answer_name)}"`)).join('')}</div>
+  <div class="checkin" hidden><div class="small">Check-in, added to next steps. Change it, or clear it if none is needed.</div>
+    <input class="field cktext" autocomplete="off" aria-label="Check-in">
+    <div style="display: flex; align-items: center; gap: 8px; margin-top: 6px"><span class="small" style="white-space: nowrap">Due date</span><input class="field ckdate" type="date" style="flex: 1; min-width: 0" aria-label="Due date"></div>
+    <div class="small cknote"></div></div></div>`).join('');
+const commitsSectionHTML = (LK) => `<div><div class="label">Did they agree to anything?</div><div class="small">Skip any that did not come up.</div>${commitRowsHTML(LK)}</div>`;
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const daysOut = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return isoDay(d); };
+// Shows or hides each check-in to match its answer, filling it in unless the volunteer already changed it.
+function refreshCheckins() {
+  $$('.commit').forEach((row) => {
+    const box = $('[data-c]', row), on = $('.chip[aria-pressed="true"]', box), ck = $('.checkin', row);
+    if (!ck) return;
+    const ans = on ? on.dataset.a : null;
+    ck.hidden = !(ans === 'Agreed' || ans === 'Maybe');
+    if (ck.hidden || ck.dataset.edited) return;
+    const name = $('.label', row).textContent.trim();
+    const days = ans === 'Maybe' ? 7 : (row.dataset.days === '' ? null : +row.dataset.days);
+    $('.cktext', ck).value = ans === 'Maybe' ? `Follow up on the maybe: ${name.toLowerCase()}` : (row.dataset.txt || 'Follow up on what they agreed to');
+    $('.ckdate', ck).value = days === null ? '' : daysOut(days);
+    $('.cknote', ck).textContent = days === null ? 'Pick the due date.' : '';
+  });
+}
+function wireCommitments() {
+  $$('.commit [data-c]').forEach((box) => { singleChoice(box); box.addEventListener('click', () => setTimeout(refreshCheckins, 0)); });
+  $$('.commit .checkin').forEach((ck) => ck.addEventListener('input', () => { ck.dataset.edited = '1'; $('.cknote', ck).textContent = ''; }));
+}
+// The commitments to save, each with its check-in; { error } when a check-in has words but no date.
+function readCommitments() {
+  const out = [];
+  for (const row of $$('.commit')) {
+    const box = $('[data-c]', row), a = picked(box);
+    if (!a) continue;
+    const item = { commitment_id: +box.dataset.c, commitment_answer_id: +a };
+    const ck = $('.checkin', row);
+    if (ck && !ck.hidden) {
+      item.check_in = $('.cktext', ck).value.trim();
+      item.due_on = $('.ckdate', ck).value || null;
+      if (item.check_in && !item.due_on) return { error: `Pick a due date for the ${$('.label', row).textContent.trim().toLowerCase()} check-in, or clear it.`, focus: '.commit .checkin:not([hidden]) .ckdate' };
+    }
+    out.push(item);
+  }
+  return { list: out };
+}
 // Wires the visit questions; returns a function that gives the log_visit answers or { error }.
 function wireVisitFields() {
   ['#role', '#back', '#nstype'].forEach((s) => singleChoice($(s)));
   wireWarmth();
   multiChoice($('#outcome'), 'No answer or closed');
-  $$('.commit [data-c]').forEach(singleChoice);
+  wireCommitments();
   wireMic('what happened', 'visit');
   const hours = wireHours();
   return () => {
     const outcomes = pickedAll($('#outcome'));
     if (!outcomes.length) return { error: 'Tap what happened before saving.', focus: '#outcome' };
     const h = hours(); if (h.error) return h;
-    return { p_visit_outcome_ids: outcomes.map(Number),
-      p_commitments: $$('.commit [data-c]').map((box) => ({ commitment_id: +box.dataset.c, commitment_answer_id: picked(box) && +picked(box) })).filter((c) => c.commitment_answer_id),
+    const cm = readCommitments(); if (cm.error) return cm;
+    return { p_visit_outcome_ids: outcomes.map(Number), p_commitments: cm.list,
       p_left_behind: $('#left').value.trim() || null, p_when_to_come_back: picked($('#back')), p_visit_notes: $('#notes').value.trim() || null,
       p_visit_dictation: $('#dict').value.trim() || null, ...h };
   };
@@ -509,11 +557,12 @@ function renderSteps(box, allSteps, { title, show = 3, onPick, actions = true })
         const acts = $('.stepacts', row);
         if (!acts.hidden) { acts.hidden = true; return; }
         acts.innerHTML = modesFor(s).map((m) => `<button type="button" class="btn-sm" data-m="${m}">${MODE[m].verb}</button>`).join('')
-          + '<button type="button" class="btn-sm quiet" data-nn="1">Not needed</button>';
+          + '<button type="button" class="btn-sm quiet" data-ch="1">Change</button><button type="button" class="btn-sm quiet" data-nn="1">Not needed</button>';
         acts.hidden = false;
         acts.onclick = async (e) => {
           const b = e.target.closest('button'); if (!b) return;
           if (b.dataset.m) return onPick(s, b.dataset.m);
+          if (b.dataset.ch) return changeStepForm(acts, s, draw);
           b.disabled = true;
           try { await API.markNextStepNotNeeded(s.place_next_step_id); allSteps.splice(allSteps.indexOf(s), 1); toast('Marked not needed.'); draw(); }
           catch (err) { b.disabled = false; toast(plain(err), 4000); }
@@ -522,6 +571,28 @@ function renderSteps(box, allSteps, { title, show = 3, onPick, actions = true })
     });
   };
   draw();
+}
+
+// Lets anyone change an open step's wording, how to do it, and its due date.
+function changeStepForm(acts, s, redraw) {
+  acts.onclick = null;
+  acts.innerHTML = `<div class="stepedit"><input class="field" id="chdesc" value="${esc(s.place_next_step_description)}" aria-label="Next step">
+    <div class="chips" id="chtype" style="margin-top: 8px">${['Visit', 'Call', 'Message'].map((t) => chip(t, s.step_type === t, `data-v="${t}"`)).join('')}${chip('Any way', s.step_type === 'Any', 'data-v="Any"')}</div>
+    <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px"><span class="small" style="white-space: nowrap">Due date</span><input id="chdue" class="field" type="date" value="${s.due_on}" style="flex: 1; min-width: 0"></div>
+    <div style="display: flex; gap: 8px; margin-top: 8px"><button type="button" class="btn-sm" id="chsave">Save changes</button><button type="button" class="btn-sm quiet" id="chcancel">Cancel</button></div></div>`;
+  singleChoice($('#chtype', acts));
+  $('#chcancel', acts).onclick = () => redraw();
+  $('#chsave', acts).onclick = async (e) => {
+    const desc = $('#chdesc', acts).value.trim(), due = $('#chdue', acts).value, type = picked($('#chtype', acts)) || 'Any';
+    if (!desc || !due) return toast('Say what needs doing and pick a due date.', 4000);
+    e.target.disabled = true;
+    try {
+      await API.changeNextStep({ p_place_next_step_id: s.place_next_step_id, p_place_next_step_description: desc, p_due_on: due, p_step_type: type });
+      Object.assign(s, { place_next_step_description: desc, due_on: due, step_type: type,
+        days_late: Math.max(0, Math.round((new Date(isoDay(new Date()) + 'T12:00:00') - new Date(due + 'T12:00:00')) / 864e5)) });
+      toast('Next step changed.'); redraw();
+    } catch (err) { e.target.disabled = false; toast(plain(err), 4000); }
+  };
 }
 
 // The place's open next steps as a checklist; the volunteer ticks the ones this entry took care of.
@@ -533,8 +604,33 @@ function loadPlaceSteps(placeId, noun) {
       <div class="small" style="margin-bottom: 4px">Open next steps here. Tick the ones that are done.</div>
       ${steps.map((st) => `<label class="stepcheck"><input type="checkbox" value="${st.place_next_step_id}">
         <span>${dueLabel(st)}<b>${esc(st.place_next_step_description)}</b>
-        <span class="sd">${st.step_type === 'Any' ? 'Any way' : st.step_type}${st.contact_name ? ` · ask for ${esc(st.contact_name)}` : ''}</span></span></label>`).join('')}</div>`;
+        <span class="sd">${st.step_type === 'Any' ? 'Any way' : st.step_type}${st.contact_name ? ` · ask for ${esc(st.contact_name)}` : ''}</span></span></label>
+        ${st.commitment_name === 'Petition box' ? `<div class="nextpick" data-for="${st.place_next_step_id}" data-c="${st.commitment_id}" hidden>
+          <div class="small">Next pickup, added to next steps. Change it, or clear it if the box is gone.</div>
+          <input class="field nptext" value="Pick up petition signatures" autocomplete="off" aria-label="Next pickup">
+          <div style="display: flex; align-items: center; gap: 8px; margin-top: 6px"><span class="small" style="white-space: nowrap">Due date</span><input class="field npdate" type="date" value="${daysOut(30)}" style="flex: 1; min-width: 0" aria-label="Due date"></div></div>` : ''}`).join('')}</div>`;
+    box.addEventListener('change', (e) => {
+      const np = e.target.type === 'checkbox' && $(`.nextpick[data-for="${e.target.value}"]`, box);
+      if (np) np.hidden = !e.target.checked;
+    });
   }).catch(() => {});
+}
+// The next petition pickups to add; { error } when one has words but no date.
+function readNextPickups() {
+  const out = [];
+  for (const np of $$('#placesteps .nextpick:not([hidden])')) {
+    const desc = $('.nptext', np).value.trim(), due = $('.npdate', np).value;
+    if (!desc) continue;
+    if (!due) return { error: 'Pick a due date for the next petition pickup, or clear it.', focus: '#placesteps .nextpick:not([hidden]) .npdate' };
+    out.push({ p_place_next_step_description: desc, p_due_on: due, p_commitment_id: +np.dataset.c, p_step_type: 'Any' });
+  }
+  return { list: out };
+}
+async function saveNextPickups(list, placeId, eventId) {
+  for (const n of list) {
+    try { await API.addNextStep({ p_place_id: placeId, p_event_id_created_from: eventId || null, ...n }); }
+    catch (e) { toast('Saved, but the next petition pickup was not: ' + plain(e), 5000); }
+  }
 }
 const tickedSteps = () => $$('#placesteps input:checked').map((c) => +c.value);
 // Checks off the ticked steps once the entry is saved. A failure here does not undo the entry.
@@ -995,12 +1091,15 @@ const SCREENS = {
       if (a.error) { $('#msg').innerHTML = `<div class="err">${esc(a.error)}</div>`; if (a.focus) $(a.focus).scrollIntoView({ block: 'center' }); return; }
       const ns = readNextStep();
       if (ns && ns.error) { $('#msg').innerHTML = `<div class="err">${esc(ns.error)}</div>`; $(ns.focus).scrollIntoView({ block: 'center' }); return; }
+      const picks = readNextPickups();
+      if (picks.error) { $('#msg').innerHTML = `<div class="err">${esc(picks.error)}</div>`; $(picks.focus).scrollIntoView({ block: 'center' }); return; }
       $('#save').disabled = true; $('#msg').innerHTML = '';
       try {
         const contact = await saveContact(cur.place_id);
         const ev = await API.logVisit({ p_place_id: cur.place_id, p_planned_route_stop_id: cur.planned_route_stop_id, p_person_id_contact: contact, ...a });
         await saveNextStep(ns, cur.place_id, ev, contact);
         await closeTickedSteps(ev, tickedSteps());
+        await saveNextPickups(picks.list, cur.place_id, ev);
         await saveWarmth(ev);
       } catch (e) {
         if (!/already has a visit saved/i.test(e.message)) { $('#save').disabled = false; $('#msg').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
@@ -1249,11 +1348,11 @@ const SCREENS = {
       ${p.needs_check ? '<div class="small" style="margin-top: 6px">New place, not checked yet.</div>' : ''}</div><div id="placesteps"></div>`;
     let fields;
     if (CTX.mode === 'visit') fields = visitFieldsHTML(LK);
-    else if (CTX.mode === 'call') fields = `${micHTML('how the call went')}${contactHTML(LK)}${answerFieldsHTML()}
+    else if (CTX.mode === 'call') fields = `${micHTML('how the call went')}${contactHTML(LK)}${answerFieldsHTML()}${commitsSectionHTML(LK)}
       <div><div class="label">Call notes</div><textarea id="notes" class="field" placeholder="Anything else from the call"></textarea></div>${warmthHTML()}${nextStepHTML()}`;
     else fields = `${contactCardHTML(p)}<div><div class="label">How was it sent?</div><div class="chips" id="mtype">${LK.msgTypes.map((t) => chip(t.message_type_name, false, `data-v="${t.message_type_id}"`)).join('')}</div></div>
       <div><div class="label">Did they reply?</div><div class="chips" id="reply">${chip('Yes', false, 'data-v="1"')}${chip('Not yet', true, 'data-v="0"')}</div></div>
-      <div id="replyparts" hidden>${micHTML('what they said')}${contactHTML(LK)}${answerFieldsHTML()}</div>
+      <div id="replyparts" hidden>${micHTML('what they said')}${contactHTML(LK)}${answerFieldsHTML()}${commitsSectionHTML(LK)}</div>
       <div><div class="label">Message notes</div><textarea id="notes" class="field" placeholder="What you sent, or what they wrote back"></textarea></div>${warmthHTML()}${nextStepHTML()}`;
     app.innerHTML = topbar(m.verb, { back: 'pick' }) + `<div class="body" style="gap: 16px">${head}${fields}<div id="msg"></div><button class="btn" id="save">Save this ${m.noun}</button></div>`;
 
@@ -1265,6 +1364,7 @@ const SCREENS = {
     if (CTX.mode === 'visit') collect = wireVisitFields();
     else {
       const answers = wireAnswerFields(CTX.mode === 'call' ? 'how the call went' : 'what they said');
+      wireCommitments();
       if (CTX.mode === 'message') {
         singleChoice($('#mtype')); singleChoice($('#reply'));
         $('#reply').addEventListener('click', () => { $('#replyparts').hidden = picked($('#reply')) !== '1'; });
@@ -1276,10 +1376,12 @@ const SCREENS = {
           const base = { p_message_type_id: +picked($('#mtype')), p_received_reply: replied, p_message_notes: $('#notes').value.trim() || null };
           if (!replied) return base;
           const a = answers(); if (a.error) return a;
-          return { ...base, ...a, p_message_dictation: $('#dict').value.trim() || null };
+          const cm = readCommitments(); if (cm.error) return cm;
+          return { ...base, ...a, p_commitments: cm.list, p_message_dictation: $('#dict').value.trim() || null };
         }
         const a = answers(); if (a.error) return a;
-        return { ...a, p_call_notes: $('#notes').value.trim() || null, p_call_dictation: $('#dict').value.trim() || null };
+        const cm = readCommitments(); if (cm.error) return cm;
+        return { ...a, p_commitments: cm.list, p_call_notes: $('#notes').value.trim() || null, p_call_dictation: $('#dict').value.trim() || null };
       };
     }
     $('#save').onclick = async () => {
@@ -1288,6 +1390,8 @@ const SCREENS = {
       const ns = readNextStep();
       if (ns && ns.error) { $('#msg').innerHTML = `<div class="err">${esc(ns.error)}</div>`; $(ns.focus).scrollIntoView({ block: 'center' }); return; }
       const ticked = tickedSteps();
+      const picks = readNextPickups();
+      if (picks.error) { $('#msg').innerHTML = `<div class="err">${esc(picks.error)}</div>`; $(picks.focus).scrollIntoView({ block: 'center' }); return; }
       $('#save').disabled = true; $('#msg').innerHTML = '';
       try {
         const replied = CTX.mode !== 'message' || a.p_received_reply;
@@ -1299,6 +1403,7 @@ const SCREENS = {
         else ev = await API.logMessage(args);
         await saveNextStep(ns, p.place_id, ev, contact);
         await closeTickedSteps(ev, ticked);
+        await saveNextPickups(picks.list, p.place_id, ev);
         await saveWarmth(ev);
       } catch (e) { $('#save').disabled = false; $('#msg').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
       const i = await mascot('done', m.saved, `${esc(p.place_name)} is logged.`, [`Log another ${m.noun}`, 'Home']);

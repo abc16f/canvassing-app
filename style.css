@@ -228,3 +228,8 @@ details.grp .placerow:last-child { border-bottom: none; }
 .stepfilters select { flex: 1 1 40%; min-width: 0; padding: 8px; font-size: 14px; }
 .stepmap { height: 260px; border: 1px solid var(--line); border-radius: 10px; margin: 4px 0; position: relative; z-index: 0; }
 #warmth .chip[data-v="Hot"][aria-pressed="true"] { background: #FAECE7; color: #993C1D; border-color: #D85A30; }
+/* Check-ins under commitments, the next petition pickup, and changing a next step. */
+.checkin, .nextpick { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; margin-top: 2px; border-left: 3px solid var(--acc); background: var(--fill); border-radius: 6px; }
+.checkin[hidden], .nextpick[hidden] { display: none; }
+.nextpick { margin: 0 0 8px 32px; }
+.stepedit { width: 100%; }
