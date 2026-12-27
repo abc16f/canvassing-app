@@ -3,18 +3,19 @@
 // Chains (anything OpenStreetMap tags with a brand) are left out, and so are places already on our list.
 (function (root) {
   const OVERPASS = 'https://overpass-api.de/api/interpreter';
-  const AMENITY = 'restaurant|fast_food|cafe|ice_cream|bar|pub|pharmacy|clinic|doctors|dentist|place_of_worship|library|community_centre|social_centre|fuel|car_repair|social_facility|food_bank|childcare|kindergarten|school|college|university|townhall';
+  const AMENITY = 'restaurant|fast_food|cafe|ice_cream|bar|pub|place_of_worship|library|community_centre|social_centre|fuel|car_repair|social_facility|food_bank|childcare|kindergarten|school|college|university|townhall';
 
   // OpenStreetMap's tags, turned into the app's kinds of place. Returns a type name, or null to leave it out.
   function typeFor(t) {
     const a = t.amenity, s = t.shop;
+    // Medical places are left out: dentists, doctors, clinics, pharmacies, hospitals, and anything OpenStreetMap tags as health care.
+    if (t.healthcare || ['pharmacy', 'clinic', 'doctors', 'dentist', 'hospital'].includes(a) || ['chemist', 'optician', 'medical_supply', 'hearing_aids'].includes(s)) return null;
     if (a === 'restaurant' || a === 'fast_food') return 'Restaurant';
     if (a === 'bar' || a === 'pub') return 'Bar';
     if (a === 'cafe' || a === 'ice_cream' || s === 'bakery' || s === 'coffee' || s === 'tea' || s === 'confectionery' || s === 'pastry') return 'Coffee, tea, or dessert';
     if (s === 'supermarket' || s === 'convenience' || s === 'grocery' || s === 'greengrocer' || s === 'butcher' || s === 'deli' || a === 'fuel') return 'Grocery or convenience store';
     if (s === 'hairdresser' || s === 'beauty' || s === 'barber' || s === 'cosmetics' || s === 'nails') return 'Salon, barber, or beauty';
     if (s === 'car_repair' || a === 'car_repair' || s === 'tyres' || s === 'car_parts') return 'Auto shop';
-    if (a === 'pharmacy' || a === 'clinic' || a === 'doctors' || a === 'dentist' || s === 'chemist' || s === 'optician') return 'Medical office or pharmacy';
     if (a === 'place_of_worship') return 'Church';
     if (a === 'library') return 'Library';
     if (a === 'community_centre') return 'Recreation or community center';

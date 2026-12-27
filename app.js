@@ -853,6 +853,7 @@ const SCREENS = {
       when: { mode: 'now', part: 'afternoon', date: '' },
       count: store.get('count', 5),
       must: [], skip: [], stops: [], counts: {}, undo: [], busy: false, seq: 0,
+      onlyYes: store.get('onlyYes', false),  // only places that said yes or maybe to a visit
       withNew: store.get('withNew', true),   // mix in places from OpenStreetMap that are not on our list yet
       skipNew: [],                           // OpenStreetMap places taken off this route
     };
@@ -873,14 +874,17 @@ const SCREENS = {
         <div id="whendetail" style="margin-top: 8px"></div></div>
       <div><div class="label" style="margin-top: 14px">Usually better to call first</div>
         <div class="small">Tap once for only the places that said yes to a visit. Tap again for all of them. A third tap turns it off.</div>
-        <div class="small" style="margin: 8px 0 6px">Count yeses from the last</div><div class="chips" id="yesdays">${YESDAYS.map(([d, t]) => chip(t, d === st.yesDays, `data-d="${d}"`)).join('')}</div>
         <div class="chips" id="callchips" style="margin-top: 10px"></div></div></details>
+      <div><div class="label">Which places?</div>
+        <div class="chips" id="onlyyes">${chip('Any place', !st.onlyYes, 'data-o="0"')}${chip('Only places that said yes or maybe', st.onlyYes, 'data-o="1"')}</div>
+        <div class="small" style="margin-top: 6px">Places that said yes or maybe to a visit always come first.</div>
+        <div class="small" style="margin: 10px 0 6px">Count yeses and maybes from the last</div><div class="chips" id="yesdays">${YESDAYS.map(([d, t]) => chip(t, d === st.yesDays, `data-d="${d}"`)).join('')}</div></div>
       <div><div class="label">How far will you go?</div><div class="chips" id="miles">${MILES.map((m) => chip(`${m} mi`, m === st.miles, `data-m="${m}"`)).join('')}</div></div>
       <div><div class="label">What kinds of places?</div>
         <div class="chips" id="walkchips"></div>
         <div class="small" style="margin-top: 6px">Houses are coming after the beta.</div>
-        <label class="toggle" style="margin-top: 10px"><input type="checkbox" id="withnew"${st.withNew ? ' checked' : ''}> Include places that are not on our list yet</label>
-        <div class="small">These come from OpenStreetMap, with chains left out. A place joins our list only when someone logs a visit, call, or message there.</div></div>
+        <div id="newbox"><label class="toggle" style="margin-top: 10px"><input type="checkbox" id="withnew"${st.withNew ? ' checked' : ''}> Include places that are not on our list yet</label>
+        <div class="small">These come from OpenStreetMap, with chains left out. A place joins our list only when someone logs a visit, call, or message there.</div></div></div>
       <div><div class="label">How many places?</div><div class="stepper"><button id="minus" aria-label="Fewer">&#8722;</button><output id="count">${st.count}</output><button id="plus" aria-label="More">+</button></div></div>
       <div><div class="label">Add a place you want to visit</div><div class="small" style="margin: -2px 0 8px">Type a business or place name, then tap Find. It goes on your route as a must visit.</div>
         <div style="display: flex; gap: 8px"><input id="q" class="field" placeholder="Business or place name" style="flex: 1; min-width: 0"><button class="btn-sm" id="find">Find</button></div>
@@ -939,7 +943,7 @@ const SCREENS = {
         : `<button type="button" class="chip" data-w="${g.place_group_id}" aria-pressed="${st.walk.has(g.place_group_id)}">${esc(g.place_group_name)}<small>${c(g.place_group_id).total} nearby</small></button>`).join('');
       $('#callchips').innerHTML = callfirst.map((g) => {
         const s = st.call[g.place_group_id], n = c(g.place_group_id);
-        return `<button type="button" class="chip tri s${s}" data-c="${g.place_group_id}" aria-pressed="${s > 0}">${esc(g.place_group_name)}${s === 1 ? ' · said yes only' : s === 2 ? ' · all' : ''}<small>${n.said_yes} said yes · ${n.total} nearby</small></button>`;
+        return `<button type="button" class="chip tri s${s}" data-c="${g.place_group_id}" aria-pressed="${s > 0}">${esc(g.place_group_name)}${s === 1 ? ' · said yes only' : s === 2 ? ' · all' : ''}<small>${n.said_yes} said yes or maybe · ${n.total} nearby</small></button>`;
       }).join('');
       $$('[data-w]').forEach((b) => b.onclick = () => {
         const id = +b.dataset.w;
@@ -965,19 +969,20 @@ const SCREENS = {
       try {
         const [stops, counts] = await Promise.all([
           API.placesNear({ ...base, p_count: st.count, p_must_visit: st.must.map((m) => m.place_id), p_skip: st.skip,
-            p_place_group_ids: allGroups(), p_yes_only_group_ids: yesGroups() }),
+            // "Only places that said yes or maybe" asks for every picked kind of place in its yes-only form.
+            p_place_group_ids: st.onlyYes ? [] : allGroups(), p_yes_only_group_ids: st.onlyYes ? [...allGroups(), ...yesGroups()] : yesGroups() }),
           API.groupCounts(base),
         ]);
         if (mine !== st.seq) return;   // a newer request is on its way; ignore this one
         st.newNote = '';
-        if (st.withNew && allGroups().length) {
+        if (st.withNew && !st.onlyYes && allGroups().length) {
           try { st.stops = await mixInNew(stops); }
           catch (e) { st.stops = stops; st.newNote = 'Places that are not on our list yet could not be loaded right now. The route uses our list only.'; }
           if (mine !== st.seq) return;
         } else st.stops = stops;
         st.counts = Object.fromEntries(counts.map((c) => [c.place_group_id, c]));
         $('#warn').innerHTML = st.stops.length < st.count
-          ? `<div class="err">Only ${st.stops.length} ${st.stops.length === 1 ? 'place matches' : 'places match'} within ${st.miles} ${st.miles === 1 ? 'mile' : 'miles'}. Go farther, pick more kinds of places, or move the start.</div>` : '';
+          ? `<div class="err">Only ${st.stops.length} ${st.stops.length === 1 ? 'place matches' : 'places match'}${st.onlyYes ? ' that said yes or maybe' : ''} within ${st.miles} ${st.miles === 1 ? 'mile' : 'miles'}. Go farther, pick more kinds of places${st.onlyYes ? ', count yeses from further back, or tap Any place' : ', or move the start'}.</div>` : '';
         if (st.newNote) $('#warn').innerHTML += `<div class="small">${esc(st.newNote)}</div>`;
       } catch (e) { if (mine !== st.seq) return; $('#warn').innerHTML = `<div class="err">${esc(plain(e))}</div>`; st.stops = []; }
       st.busy = false; drawGroups(); draw(fit);
@@ -989,8 +994,9 @@ const SCREENS = {
       const fresh = await newPlacesNear(st.start.lat, st.start.lng, st.miles, allGroups());
       const cands = fresh.filter((c) => !st.skipNew.includes(c.osm_key));
       if (!cands.length) return stops;
-      const keep = stops.filter((s) => s.must_visit || s.said_yes_on);
-      const pool = [...stops.filter((s) => !(s.must_visit || s.said_yes_on)), ...cands].sort((a, b) => a.miles_from_start - b.miles_from_start);
+      const first = (s) => s.must_visit || s.said_yes_to_a_visit || s.said_maybe_on;
+      const keep = stops.filter(first);
+      const pool = [...stops.filter((s) => !first(s)), ...cands].sort((a, b) => a.miles_from_start - b.miles_from_start);
       const picked = [...keep, ...pool.slice(0, Math.max(0, st.count - keep.length))];
       return picked.some((s) => s.is_new) ? OSM.walkOrder(picked, st.start.lat, st.start.lng) : stops;
     }
@@ -1006,6 +1012,7 @@ const SCREENS = {
       // "Not called yet" only matters for places that are usually better to call first.
       const walkinGroup = walkin.some((g) => g.place_group_name === s.place_group_name);
       if (s.flag && !(walkinGroup && s.flag.startsWith('Not called yet'))) h += `<div class="tag flag">${esc(s.flag)}</div>`;
+      if (s.said_maybe_on) h += `<div class="tag maybe">Said maybe ${fmtDay(s.said_maybe_on)}</div>`;
       if (s.visit_time_notes) h += `<div class="tag note">${esc(s.visit_time_notes)}</div>`;
       return h;
     }
@@ -1073,6 +1080,13 @@ const SCREENS = {
     const setCount = (n) => { st.count = Math.max(1, Math.min(50, n)); $('#count').textContent = st.count; store.set('count', st.count); refresh(); };
     $('#minus').onclick = () => setCount(st.count - 1);
     $('#plus').onclick = () => setCount(st.count + 1);
+    const showNewBox = () => { $('#newbox').hidden = st.onlyYes; };
+    showNewBox();
+    $$('#onlyyes .chip').forEach((b) => b.onclick = () => {
+      st.onlyYes = b.dataset.o === '1'; store.set('onlyYes', st.onlyYes);
+      $$('#onlyyes .chip').forEach((c) => c.setAttribute('aria-pressed', c === b));
+      showNewBox(); st.skip = []; refresh(true);
+    });
     $('#withnew').onchange = () => { st.withNew = $('#withnew').checked; store.set('withNew', st.withNew); refresh(); };
     $('#reroll').onclick = () => {
       const before = st.skip.slice(), beforeNew = st.skipNew.slice();
@@ -1161,7 +1175,7 @@ const SCREENS = {
           p_start_lat: st.start.lat, p_start_lng: st.start.lng, p_place_group_ids: [...allGroups(), ...yesGroups()] }) : 'local';
         store.set('newstops', extra);
         // Keep each stop's flags and best times for the visit screen.
-        store.set('stopinfo', Object.fromEntries(st.stops.map((s) => [s.place_id, { flag: walkin.some((g) => g.place_group_name === s.place_group_name) && (s.flag || '').startsWith('Not called yet') ? null : s.flag, best_times: s.best_times, said_yes_on: s.said_yes_on, visit_time_notes: s.visit_time_notes }])));
+        store.set('stopinfo', Object.fromEntries(st.stops.map((s) => [s.place_id, { flag: walkin.some((g) => g.place_group_name === s.place_group_name) && (s.flag || '').startsWith('Not called yet') ? null : s.flag, best_times: s.best_times, said_yes_on: s.said_yes_on, said_maybe_on: s.said_maybe_on, visit_time_notes: s.visit_time_notes }])));
         store.set('route', id); store.set('skipped', []);
         go('visit');
       } catch (e) { $('#go').disabled = false; toast(plain(e), 4000); }
@@ -1215,6 +1229,7 @@ const SCREENS = {
         ${nw ? '<div class="tag note">New, not on our list yet. It joins our list when you save this visit.</div>' : ''}
         ${cur && cur.must_visit ? '<div class="small" style="font-weight: 600; color: #7A5200">&#9733; Must visit</div>' : ''}
         ${info.flag ? `<div class="tag flag">${esc(info.flag)}</div>` : ''}${info.best_times && !(info.flag || '').startsWith('Best times') ? `<div class="tag yes">Best times: ${esc(info.best_times)}</div>` : ''}
+        ${info.said_maybe_on ? `<div class="maybebox">They said <b>maybe</b> to a visit on ${new Date(info.said_maybe_on + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}. Keep it short and friendly, and ask if now is a good time.</div>` : ''}
         ${info.visit_time_notes ? `<div class="tag note">${esc(info.visit_time_notes)}</div>` : ''}</div>
       <div id="placesteps"></div>
       ${visitFieldsHTML(LK)}
