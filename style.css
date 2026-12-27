@@ -260,3 +260,6 @@ details.grp .placerow:last-child { border-bottom: none; }
 /* Places that said maybe to a visit: amber, so canvassers know it is not a firm yes. */
 .tag.maybe, .stop .tag.maybe { color: #9A5B00; }
 .maybebox { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: #FFF4DC; border: 1px solid #F0C36D; color: #6B4000; font-size: 14px; }
+
+/* Organizers' top priorities on the follow-up list. */
+.pill.star { background: #EEEDFE; color: #3C3489; border: 1px solid #AFA9EC; }

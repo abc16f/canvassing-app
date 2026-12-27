@@ -539,9 +539,14 @@ function dueLabel(s) {
 }
 const stepPlace = (s) => ({ place_id: s.place_id, place_name: s.place_name, street_address: s.street_address, city: s.city,
   place_phone: s.place_phone, latitude: s.latitude, longitude: s.longitude });
+// "Last contact Dec 20" from the most recent visit, call, or message at the place.
+const lastContactLabel = (s) => (s.last_contact_at ? ` · last contact ${new Date(s.last_contact_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : '');
+// The list's order: organizers' top priorities, then the most recent contact, then the due date.
+const stepOrder = (a, b) => (!!b.starred - !!a.starred) || ((b.last_contact_at || '') > (a.last_contact_at || '') ? 1 : (b.last_contact_at || '') < (a.last_contact_at || '') ? -1 : 0)
+  || String(a.due_on || '9999').localeCompare(String(b.due_on || '9999')) || String(a.place_name).localeCompare(String(b.place_name));
 const stepRowHTML = (s, i, withPlace = true) => `<div class="steprow" data-i="${i}"><button type="button" class="stepmain">
-  ${s.warmth === 'Hot' || s.warmth === 'Warm' ? `<span class="pill w${s.warmth.toLowerCase()}">${s.warmth}</span>` : ''}${dueLabel(s)}<span class="sp">${withPlace ? esc(s.place_name) : esc(s.place_next_step_description)}</span>
-  <span class="sd">${s.step_type === 'Any' ? 'Any way' : s.step_type}${withPlace ? ' · ' + esc(s.place_next_step_description) : ''}${s.contact_name ? ` · ask for ${esc(s.contact_name)}` : ''}</span></button><div class="stepacts" hidden></div></div>`;
+  ${s.starred ? '<span class="pill star">&#9733; Top priority</span>' : ''}${s.warmth === 'Hot' || s.warmth === 'Warm' ? `<span class="pill w${s.warmth.toLowerCase()}">${s.warmth}</span>` : ''}${dueLabel(s)}<span class="sp">${withPlace ? esc(s.place_name) : esc(s.place_next_step_description)}</span>
+  <span class="sd">${s.step_type === 'Any' ? 'Any way' : s.step_type}${withPlace ? ' · ' + esc(s.place_next_step_description) : ''}${s.contact_name ? ` · ask for ${esc(s.contact_name)}` : ''}${lastContactLabel(s)}</span></button><div class="stepacts" hidden></div></div>`;
 // A list of next steps that shows the first few and expands. onPick(step, mode) opens the right form.
 // A list of next steps, Hot first, that shows the first few and expands. Once expanded, it can be narrowed
 // to one area or kind of place, or shown on a map. onPick(step, mode) opens the right form.
@@ -597,13 +602,20 @@ function renderSteps(box, allSteps, { title, show = 3, onPick, actions = true })
         const acts = $('.stepacts', row);
         if (!acts.hidden) { acts.hidden = true; return; }
         acts.innerHTML = modesFor(s).map((m) => `<button type="button" class="btn-sm" data-m="${m}">${MODE[m].verb}</button>`).join('')
-          + '<button type="button" class="btn-sm quiet" data-ch="1">Change</button><button type="button" class="btn-sm quiet" data-nn="1">Not needed</button>';
+          + '<button type="button" class="btn-sm quiet" data-ch="1">Change</button><button type="button" class="btn-sm quiet" data-nn="1">Not needed</button>'
+          + (ME && ME.person_type === 'organizer' ? `<button type="button" class="btn-sm quiet" data-star="1">${s.starred ? 'Remove top priority' : '&#9733; Top priority'}</button>` : '');
         acts.hidden = false;
         acts.onclick = async (e) => {
           const b = e.target.closest('button'); if (!b) return;
           if (b.dataset.m) return onPick(s, b.dataset.m);
           if (b.dataset.ch) return changeStepForm(acts, s, draw);
           b.disabled = true;
+          // Organizers only: a top priority stays at the top of everyone's list until it is done or unstarred.
+          if (b.dataset.star) {
+            try { await API.starNextStep({ p_place_next_step_id: s.place_next_step_id, p_on: !s.starred }); }
+            catch (err) { b.disabled = false; return toast(plain(err), 4000); }
+            s.starred = !s.starred; allSteps.sort(stepOrder); toast(s.starred ? 'Marked top priority for everyone.' : 'No longer top priority.'); return draw();
+          }
           try { await API.markNextStepNotNeeded(s.place_next_step_id); allSteps.splice(allSteps.indexOf(s), 1); toast('Marked not needed.'); draw(); }
           catch (err) { b.disabled = false; toast(plain(err), 4000); }
         };
