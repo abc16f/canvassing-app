@@ -1784,6 +1784,15 @@ async function routeDone(n) {
 // On open: go straight to the right screen for this phone.
 (async () => {
   app.innerHTML = '<div class="loading">Loading…</div>';
-  try { ME = await API.me(); } catch { ME = null; }
+  // If the check itself fails (a weak signal, say), say so and offer a retry.
+  // Showing the name box instead would look like being signed out, and joining again would make a duplicate record.
+  try { ME = await API.me(); }
+  catch (e) {
+    app.innerHTML = `<div class="body" style="gap: 14px; padding-top: 40px"><div style="font-size: 18px; font-weight: 600">Could not check who is signed in</div>
+      <div class="hint">This is usually a weak signal. You are still signed in. Do not type your name again.</div>
+      <div class="small">Details: ${esc(plain(e))}</div><button class="btn" id="retry">Try again</button></div>`;
+    $('#retry').onclick = () => location.reload();
+    return;
+  }
   go(ME || store.get('code') ? 'start' : 'code');
 })();
