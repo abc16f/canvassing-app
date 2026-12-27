@@ -130,6 +130,14 @@ window.API = (() => {
     unclaimPlace: (id) => rpc('unclaim_place', { p_place_id: id }),
     organizerPlaces: () => rpc('organizer_places', {}),
     queuePlaces: (a) => rpc('queue_places', a),
+    // Every place's name and street, closed ones included, for spotting OpenStreetMap places we already have.
+    async placeNames() {
+      const out = [];
+      for (let at = 0; ; at += 1000) {
+        const r = await run(sb.from('place').select('place_name, street_address').order('place_id').range(at, at + 999));
+        out.push(...r); if (r.length < 1000) return out;
+      }
+    },
     // Every place on the list, in the same shape as placesNearby, for when the phone's location is not available.
     async allPlaces() {
       const page = async (q) => { const out = []; for (let at = 0; ; at += 1000) { const r = await run(q().range(at, at + 999)); out.push(...r); if (r.length < 1000) return out; } };
@@ -152,6 +160,7 @@ window.API = (() => {
     },
     similarPlaces: (a) => rpc('similar_places', a),
     addPlace: (a) => rpc('add_place', a),
+    noteNewPlace: (a) => rpc('note_new_place', a),
     logPhoneCall: (a) => rpc('log_phone_call', a),
     logMessage: (a) => rpc('log_message', a),
     // Saves a visit with all its answers to what happened. Until the database update for several

@@ -41,6 +41,40 @@ async function lookups() {
   return LOOK;
 }
 
+// ---------- Places that are not on our list yet ----------
+// They come from OpenStreetMap, fresh each time, and live only on this phone. Chains are left out.
+// A new place joins our list only when someone logs a visit, call, or message there.
+let KNOWN = null;   // every place on our list, for spotting new places we already have
+async function knownPlaces() {
+  if (!KNOWN) KNOWN = await API.placeNames();
+  return KNOWN;
+}
+// New places someone marked as closed or not real, kept on this phone so they stay out.
+const goneSet = () => new Set(store.get('osmGone', []));
+function markGone(key) { const g = goneSet(); g.add(key); store.set('osmGone', [...g]); }
+async function newPlacesNear(lat, lng, maxMiles, groupIds = null) {
+  const [LK, known, els] = await Promise.all([lookups(), knownPlaces(), OSM.fetchNear(lat, lng, maxMiles)]);
+  const groups = LK.groups.filter((g) => g.place_group_name !== 'Houses');
+  return OSM.candidates(els, { lat, lng, maxMiles, types: LK.types, groups, known, groupIds, gone: goneSet() });
+}
+// Adds a new place to our list, right before its first logged contact. Returns its new id.
+async function addNewPlace(p) {
+  if (!p.is_new) return p.place_id;
+  const base = { p_place_name: p.place_name, p_place_type_id: p.place_type_id, p_lat: p.latitude, p_lng: p.longitude,
+    p_street_address: p.street_address || null, p_city: p.city || null, p_zip: p.zip || null };
+  let id;
+  // OpenStreetMap phone numbers and websites are sometimes in odd formats; if the database refuses them, add the place without them.
+  try { id = await API.addPlace({ ...base, p_place_phone: p.place_phone || null, p_place_website: p.place_website || null }); }
+  catch (e) { if (!p.place_phone && !p.place_website) throw e; id = await API.addPlace({ ...base, p_place_phone: null, p_place_website: null }); }
+  p.place_id = id; p.is_new = false; p.needs_check = true;
+  if (KNOWN) KNOWN.push({ place_name: p.place_name, street_address: p.street_address });
+  for (const k of ['email', 'contact_form']) {
+    if (p.pending && p.pending[k]) try { await API.setPlaceContact({ p_place_id: id, p_kind: k, p_value: p.pending[k] }); } catch (e) { /* the place is saved; the extra detail can be added later */ }
+  }
+  try { await API.noteNewPlace({ p_place_id: id, p_note: 'Found on OpenStreetMap, not checked yet.' }); } catch (e) { /* the note is a nice-to-have */ }
+  return id;
+}
+
 // Full-screen bird moments. Tapping anywhere or waiting closes the plain ones.
 function mascot(pose, head, sub, buttons = null, ms = 2200) {
   return new Promise((resolve) => {
@@ -406,8 +440,9 @@ function wirePhone(p) {
     const save = async () => {
       $('#savephone').disabled = true;
       try {
-        p.place_phone = await API.setPlacePhone({ p_place_id: p.place_id, p_place_phone: $('#newphone').value });
-        $('#phonearea').innerHTML = phoneHTML(p); wirePhone(p); toast('Phone number saved for everyone.');
+        // A new place is not on our list yet, so its number is kept with it until the call is saved.
+        p.place_phone = p.is_new ? $('#newphone').value.trim() : await API.setPlacePhone({ p_place_id: p.place_id, p_place_phone: $('#newphone').value });
+        $('#phonearea').innerHTML = phoneHTML(p); wirePhone(p); toast(p.is_new ? 'The number is saved with this place when you save the call.' : 'Phone number saved for everyone.');
       } catch (e) { $('#savephone').disabled = false; $('#phonemsg').innerHTML = `<div class="err" style="margin-top: 6px">${esc(plain(e))}</div>`; }
     };
     $('#savephone').onclick = save;
@@ -458,9 +493,14 @@ function wireContactCard(p) {
       const k = add.dataset.add, box = $(`[data-new="${k}"]`), msg = $(`[data-msg="${k}"]`);
       add.disabled = true;
       try {
-        p[CONTACT[k].field] = k === 'phone' ? await API.setPlacePhone({ p_place_id: p.place_id, p_place_phone: box.value })
+        const what = CONTACT[k].label.replace(', for texts', '');
+        if (p.is_new) {
+          // A new place is not on our list yet, so the detail is kept with it until the message is saved.
+          p[CONTACT[k].field] = box.value.trim();
+          if (k !== 'phone') p.pending = { ...(p.pending || {}), [k]: box.value.trim() };
+        } else p[CONTACT[k].field] = k === 'phone' ? await API.setPlacePhone({ p_place_id: p.place_id, p_place_phone: box.value })
           : await API.setPlaceContact({ p_place_id: p.place_id, p_kind: k, p_value: box.value });
-        card.outerHTML = contactCardHTML(p); wireContactCard(p); toast(`${CONTACT[k].label.replace(', for texts', '')} saved for everyone.`);
+        card.outerHTML = contactCardHTML(p); wireContactCard(p); toast(p.is_new ? `${what} is saved with this place when you save the message.` : `${what} saved for everyone.`);
       } catch (err) { add.disabled = false; msg.innerHTML = `<div class="err" style="margin-top: 6px">${esc(plain(err))}</div>`; }
     }
   };
@@ -813,6 +853,8 @@ const SCREENS = {
       when: { mode: 'now', part: 'afternoon', date: '' },
       count: store.get('count', 5),
       must: [], skip: [], stops: [], counts: {}, undo: [], busy: false, seq: 0,
+      withNew: store.get('withNew', true),   // mix in places from OpenStreetMap that are not on our list yet
+      skipNew: [],                           // OpenStreetMap places taken off this route
     };
     walkin.filter((g) => g.place_group_name === HOUSES).forEach((g) => st.walk.delete(g.place_group_id));
     const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -836,7 +878,9 @@ const SCREENS = {
       <div><div class="label">How far will you go?</div><div class="chips" id="miles">${MILES.map((m) => chip(`${m} mi`, m === st.miles, `data-m="${m}"`)).join('')}</div></div>
       <div><div class="label">What kinds of places?</div>
         <div class="chips" id="walkchips"></div>
-        <div class="small" style="margin-top: 6px">Houses are coming after the beta.</div></div>
+        <div class="small" style="margin-top: 6px">Houses are coming after the beta.</div>
+        <label class="toggle" style="margin-top: 10px"><input type="checkbox" id="withnew"${st.withNew ? ' checked' : ''}> Include places that are not on our list yet</label>
+        <div class="small">These come from OpenStreetMap, with chains left out. A place joins our list only when someone logs a visit, call, or message there.</div></div>
       <div><div class="label">How many places?</div><div class="stepper"><button id="minus" aria-label="Fewer">&#8722;</button><output id="count">${st.count}</output><button id="plus" aria-label="More">+</button></div></div>
       <div><div class="label">Add a place you want to visit</div><div class="small" style="margin: -2px 0 8px">Type a business or place name, then tap Find. It goes on your route as a must visit.</div>
         <div style="display: flex; gap: 8px"><input id="q" class="field" placeholder="Business or place name" style="flex: 1; min-width: 0"><button class="btn-sm" id="find">Find</button></div>
@@ -859,7 +903,7 @@ const SCREENS = {
       $('#startmsg').innerHTML = `<span class="ok">&#10003; Starting from ${esc(label)}.</span> Tap the map to move it.`;
       if (youMarker) youMarker.setLatLng([lat, lng]);
       else youMarker = window.L.marker([lat, lng], { icon: window.L.divIcon({ className: '', html: '<div class="you"></div>', iconSize: [18, 18] }), zIndexOffset: 1000 }).addTo(map);
-      st.skip = []; refresh(true);
+      st.skip = []; st.skipNew = []; refresh(true);
     }
 
     // The trip's day and time range, as the database expects it. "Now" lets the database use the next hour.
@@ -925,17 +969,38 @@ const SCREENS = {
           API.groupCounts(base),
         ]);
         if (mine !== st.seq) return;   // a newer request is on its way; ignore this one
-        st.stops = stops; st.counts = Object.fromEntries(counts.map((c) => [c.place_group_id, c]));
+        st.newNote = '';
+        if (st.withNew && allGroups().length) {
+          try { st.stops = await mixInNew(stops); }
+          catch (e) { st.stops = stops; st.newNote = 'Places that are not on our list yet could not be loaded right now. The route uses our list only.'; }
+          if (mine !== st.seq) return;
+        } else st.stops = stops;
+        st.counts = Object.fromEntries(counts.map((c) => [c.place_group_id, c]));
         $('#warn').innerHTML = st.stops.length < st.count
           ? `<div class="err">Only ${st.stops.length} ${st.stops.length === 1 ? 'place matches' : 'places match'} within ${st.miles} ${st.miles === 1 ? 'mile' : 'miles'}. Go farther, pick more kinds of places, or move the start.</div>` : '';
+        if (st.newNote) $('#warn').innerHTML += `<div class="small">${esc(st.newNote)}</div>`;
       } catch (e) { if (mine !== st.seq) return; $('#warn').innerHTML = `<div class="err">${esc(plain(e))}</div>`; st.stops = []; }
       st.busy = false; drawGroups(); draw(fit);
     }
+
+    // Mixes places that are not on our list yet into the route.
+    // Must visits and places that said yes stay. The other stops and the new places compete on distance from the start.
+    async function mixInNew(stops) {
+      const fresh = await newPlacesNear(st.start.lat, st.start.lng, st.miles, allGroups());
+      const cands = fresh.filter((c) => !st.skipNew.includes(c.osm_key));
+      if (!cands.length) return stops;
+      const keep = stops.filter((s) => s.must_visit || s.said_yes_on);
+      const pool = [...stops.filter((s) => !(s.must_visit || s.said_yes_on)), ...cands].sort((a, b) => a.miles_from_start - b.miles_from_start);
+      const picked = [...keep, ...pool.slice(0, Math.max(0, st.count - keep.length))];
+      return picked.some((s) => s.is_new) ? OSM.walkOrder(picked, st.start.lat, st.start.lng) : stops;
+    }
+    const keyOf = (s) => (s.is_new ? s.osm_key : String(s.place_id));
 
     const fmtDay = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     const ageDays = (d) => Math.round((Date.now() - new Date(d + 'T12:00:00').getTime()) / 86400000);
     function tags(s) {
       let h = '';
+      if (s.is_new) return '<div class="tag note">New, not on our list yet</div>';
       if (s.must_visit) h += '<div class="tag">&#9733; Must visit</div>';
       if (s.said_yes_on) h += `<div class="tag ${s.said_yes_to_a_visit ? (ageDays(s.said_yes_on) <= 30 ? 'yes' : 'old') : 'old'}">Said yes ${fmtDay(s.said_yes_on)}${s.best_times && !(s.flag || '').startsWith('Best times') ? ' · ' + esc(s.best_times) : ''}</div>`;
       // "Not called yet" only matters for places that are usually better to call first.
@@ -956,8 +1021,8 @@ const SCREENS = {
       if (fit && pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 16, animate: false });
       $('#stops').innerHTML = st.stops.map((s, i) => `<div class="stop ${s.must_visit ? 'must' : ''}"><div class="n">${i + 1}</div>
         <div class="t"><div class="name">${esc(s.place_name)}</div><div class="kind">${esc(s.place_type_name)} · ${Number(s.miles_from_start).toFixed(1)} mi</div>${tags(s)}</div>
-        <button class="iconbtn ${s.must_visit ? 'on' : ''}" data-star="${s.place_id}" aria-label="${s.must_visit ? 'No longer a must visit' : 'Make a must visit'}">${s.must_visit ? '&#9733;' : '&#9734;'}</button>
-        <button class="iconbtn x" data-x="${s.place_id}" aria-label="Take off this route">&#215;</button></div>`).join('');
+        ${s.is_new ? '<span class="iconbtn" aria-hidden="true" style="visibility: hidden"></span>' : `<button class="iconbtn ${s.must_visit ? 'on' : ''}" data-star="${s.place_id}" aria-label="${s.must_visit ? 'No longer a must visit' : 'Make a must visit'}">${s.must_visit ? '&#9733;' : '&#9734;'}</button>`}
+        <button class="iconbtn x" data-x="${esc(keyOf(s))}" aria-label="Take off this route">&#215;</button></div>`).join('');
       $('#go').disabled = !st.stops.length || st.busy;
       $('#reroll').disabled = !st.stops.length || st.busy;
       drawUndo();
@@ -982,6 +1047,12 @@ const SCREENS = {
         else st.must.push({ place_id: id, place_name: s.place_name });
         refresh();
       }
+      if (x && x.dataset.x.startsWith('osm:')) {
+        const k = x.dataset.x, s = st.stops.find((p) => p.osm_key === k);
+        st.skipNew.push(k);
+        st.undo.push({ text: `${s.place_name} was taken off.`, revert: () => { st.skipNew = st.skipNew.filter((q) => q !== k); } });
+        refresh(); return;
+      }
       if (x) {
         const id = +x.dataset.x, s = st.stops.find((p) => p.place_id === id);
         const wasMust = st.must.find((m) => m.place_id === id);
@@ -1002,10 +1073,12 @@ const SCREENS = {
     const setCount = (n) => { st.count = Math.max(1, Math.min(50, n)); $('#count').textContent = st.count; store.set('count', st.count); refresh(); };
     $('#minus').onclick = () => setCount(st.count - 1);
     $('#plus').onclick = () => setCount(st.count + 1);
+    $('#withnew').onchange = () => { st.withNew = $('#withnew').checked; store.set('withNew', st.withNew); refresh(); };
     $('#reroll').onclick = () => {
-      const before = st.skip.slice();
-      st.skip.push(...st.stops.filter((s) => !s.must_visit).map((s) => s.place_id));
-      st.undo.push({ text: 'You asked for another route.', revert: () => { st.skip = before; } });
+      const before = st.skip.slice(), beforeNew = st.skipNew.slice();
+      st.skip.push(...st.stops.filter((s) => !s.must_visit && !s.is_new).map((s) => s.place_id));
+      st.skipNew.push(...st.stops.filter((s) => s.is_new).map((s) => s.osm_key));
+      st.undo.push({ text: 'You asked for another route.', revert: () => { st.skip = before; st.skipNew = beforeNew; } });
       refresh(true);
     };
 
@@ -1079,8 +1152,14 @@ const SCREENS = {
     $('#go').onclick = async () => {
       $('#go').disabled = true;
       try {
-        const id = await API.startRoute({ p_place_ids: st.stops.map((s) => s.place_id), p_must_visit: st.stops.filter((s) => s.must_visit).map((s) => s.place_id),
-          p_start_lat: st.start.lat, p_start_lng: st.start.lng, p_place_group_ids: [...allGroups(), ...yesGroups()] });
+        // Places on our list are saved as the route. New places wait on this phone, each placed after the stops that come before it.
+        const ours = st.stops.filter((s) => !s.is_new);
+        let seen = 0;
+        const extra = [];
+        st.stops.forEach((s) => { if (s.is_new) extra.push({ ...s, after: seen }); else seen++; });
+        const id = ours.length ? await API.startRoute({ p_place_ids: ours.map((s) => s.place_id), p_must_visit: ours.filter((s) => s.must_visit).map((s) => s.place_id),
+          p_start_lat: st.start.lat, p_start_lng: st.start.lng, p_place_group_ids: [...allGroups(), ...yesGroups()] }) : 'local';
+        store.set('newstops', extra);
         // Keep each stop's flags and best times for the visit screen.
         store.set('stopinfo', Object.fromEntries(st.stops.map((s) => [s.place_id, { flag: walkin.some((g) => g.place_group_name === s.place_group_name) && (s.flag || '').startsWith('Not called yet') ? null : s.flag, best_times: s.best_times, said_yes_on: s.said_yes_on, visit_time_notes: s.visit_time_notes }])));
         store.set('route', id); store.set('skipped', []);
@@ -1104,41 +1183,61 @@ const SCREENS = {
   async visit() {
     const routeId = store.get('route');
     if (!routeId) return go('start');
+    const local = routeId === 'local';   // every stop on this route is a new place, so nothing was saved as a route
     app.innerHTML = topbar('Your route', { back: 'start' }) + '<div class="loading">Loading your route…</div>';
-    let stops, visited, LK;
+    let stops = [], visited = new Set(), LK;
     try {
-      [stops, LK] = await Promise.all([API.routeStops(routeId), lookups()]);
-      visited = new Set(await API.visitedStopIds(stops.map((s) => s.planned_route_stop_id)));
+      [stops, LK] = await Promise.all([local ? [] : API.routeStops(routeId), lookups()]);
+      if (stops.length) visited = new Set(await API.visitedStopIds(stops.map((s) => s.planned_route_stop_id)));
     } catch (e) { app.innerHTML = topbar('Your route', { back: 'start' }) + `<div class="body"><div class="err">${esc(plain(e))}</div></div>`; return; }
-    if (!stops.length) { store.del('route'); return go('start'); }
+    // New places from OpenStreetMap wait on this phone, each placed after the saved stops that come before it.
+    const extra = store.get('newstops', []);
+    const saveExtra = () => store.set('newstops', extra);
+    if (!stops.length && !extra.length) { store.del('route'); return go('start'); }
     const skipped = new Set(store.get('skipped', []));
-    const cur = stops.find((s) => !visited.has(s.planned_route_stop_id) && !skipped.has(s.planned_route_stop_id));
-    if (!cur) return finish(routeId, visited.size, stops.length);
-    const k = stops.indexOf(cur) + 1, p = cur.place || {}, t = p.place_type || {};
-    const walk = t.place_group && t.place_group.good_for_walk_ins;
-    const info = (store.get('stopinfo', {}) || {})[cur.place_id] || {};   // flags and best times from the route planner
-    app.innerHTML = topbar(`Stop ${k} of ${stops.length}`, { count: `${visited.size} visited`, right: '<button class="link" id="end">End route</button>' }) + `<div class="body" style="gap: 16px">
+    const all = [];
+    for (let i = 0; i <= stops.length; i++) {
+      extra.filter((e) => e.after === i).forEach((e) => all.push({ e }));
+      if (i < stops.length) all.push({ s: stops[i] });
+    }
+    const isDone = (x) => (x.e ? x.e.done || x.e.skipped : visited.has(x.s.planned_route_stop_id) || skipped.has(x.s.planned_route_stop_id));
+    const nVisited = () => visited.size + extra.filter((e) => e.done).length;
+    const curx = all.find((x) => !isDone(x));
+    if (!curx) return finish(nVisited(), all.length);
+    const cur = curx.s, nw = curx.e;
+    const k = all.indexOf(curx) + 1;
+    const p = nw || cur.place || {}, t = nw ? { place_type_name: nw.place_type_name } : p.place_type || {};
+    const walk = nw ? nw.good_for_walk_ins : t.place_group && t.place_group.good_for_walk_ins;
+    const info = nw ? {} : (store.get('stopinfo', {}) || {})[cur.place_id] || {};   // flags and best times from the route planner
+    app.innerHTML = topbar(`Stop ${k} of ${all.length}`, { count: `${nVisited()} visited`, right: '<button class="link" id="end">End route</button>' }) + `<div class="body" style="gap: 16px">
       <div><div style="font-size: 20px; font-weight: 600">${esc(p.place_name)}</div>
         <div class="hint">${esc([p.street_address, p.city].filter(Boolean).join(', ') || 'No address yet')}${t.place_type_name ? ' · ' + esc(t.place_type_name) : ''} · ${walk ? 'Walk-in' : 'Usually better to call first'}</div>
-        ${cur.must_visit ? '<div class="small" style="font-weight: 600; color: #7A5200">&#9733; Must visit</div>' : ''}
+        ${nw ? '<div class="tag note">New, not on our list yet. It joins our list when you save this visit.</div>' : ''}
+        ${cur && cur.must_visit ? '<div class="small" style="font-weight: 600; color: #7A5200">&#9733; Must visit</div>' : ''}
         ${info.flag ? `<div class="tag flag">${esc(info.flag)}</div>` : ''}${info.best_times && !(info.flag || '').startsWith('Best times') ? `<div class="tag yes">Best times: ${esc(info.best_times)}</div>` : ''}
         ${info.visit_time_notes ? `<div class="tag note">${esc(info.visit_time_notes)}</div>` : ''}</div>
       <div id="placesteps"></div>
       ${visitFieldsHTML(LK)}
       <div id="msg"></div>
-      <button class="btn" id="save">${k === stops.length ? 'Save and finish the route' : 'Save and go to next stop'}</button>
-      <button class="btn sec" id="skip">Skip this stop</button></div>`;
+      <button class="btn" id="save">${k === all.length ? 'Save and finish the route' : 'Save and go to next stop'}</button>
+      <button class="btn sec" id="skip">Skip this stop</button>
+      ${nw ? '<button class="btn sec" id="gone">Closed, or not a real place</button>' : ''}</div>`;
 
     const collect = wireVisitFields();
-    loadPlaceSteps(cur.place_id, 'visit');
+    if (!nw) loadPlaceSteps(cur.place_id, 'visit');
 
     $('#end').onclick = async () => {
       if (!(await confirmBox('End the route early?', 'Visits you logged are saved. Stops you did not reach are not marked as visited.', 'End the route', 'Keep going'))) return;
-      try { await API.endRoute({ p_planned_route_id: routeId, p_ended_early: true }); } catch (e) { return toast(plain(e), 4000); }
-      store.del('route'); store.del('skipped');
-      await routeDone(visited.size);
+      if (!local) try { await API.endRoute({ p_planned_route_id: routeId, p_ended_early: true }); } catch (e) { return toast(plain(e), 4000); }
+      store.del('route'); store.del('skipped'); store.del('newstops');
+      await routeDone(nVisited());
     };
-    $('#skip').onclick = () => { skipped.add(cur.planned_route_stop_id); store.set('skipped', [...skipped]); go('visit'); window.scrollTo(0, 0); };
+    $('#skip').onclick = () => {
+      if (nw) { nw.skipped = true; saveExtra(); } else { skipped.add(cur.planned_route_stop_id); store.set('skipped', [...skipped]); }
+      go('visit'); window.scrollTo(0, 0);
+    };
+    // A new place that is closed or not real is dropped, and stays out of future routes and lists on this phone.
+    if (nw) $('#gone').onclick = () => { markGone(nw.osm_key); nw.skipped = true; saveExtra(); toast(`${nw.place_name} was dropped.`); go('visit'); window.scrollTo(0, 0); };
     $('#save').onclick = async () => {
       const a = collect();
       if (a.error) { $('#msg').innerHTML = `<div class="err">${esc(a.error)}</div>`; if (a.focus) $(a.focus).scrollIntoView({ block: 'center' }); return; }
@@ -1148,26 +1247,28 @@ const SCREENS = {
       if (picks.error) { $('#msg').innerHTML = `<div class="err">${esc(picks.error)}</div>`; $(picks.focus).scrollIntoView({ block: 'center' }); return; }
       $('#save').disabled = true; $('#msg').innerHTML = '';
       try {
-        const contact = await saveContact(cur.place_id);
-        const ev = await API.logVisit({ p_place_id: cur.place_id, p_planned_route_stop_id: cur.planned_route_stop_id, p_person_id_contact: contact, ...a });
-        await saveNextStep(ns, cur.place_id, ev, contact);
+        // A new place joins our list first, and keeps its new id on this phone so a retry does not add it twice.
+        const placeId = nw ? await addNewPlace(nw).finally(saveExtra) : cur.place_id;
+        const contact = await saveContact(placeId);
+        const ev = await API.logVisit({ p_place_id: placeId, p_planned_route_stop_id: nw ? null : cur.planned_route_stop_id, p_person_id_contact: contact, ...a });
+        await saveNextStep(ns, placeId, ev, contact);
         await closeTickedSteps(ev, tickedSteps());
-        await saveNextPickups(picks.list, cur.place_id, ev);
+        await saveNextPickups(picks.list, placeId, ev);
         await saveWarmth(ev);
       } catch (e) {
-        if (!/already has a visit saved/i.test(e.message)) { $('#save').disabled = false; $('#msg').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
+        if (nw || !/already has a visit saved/i.test(e.message)) { $('#save').disabled = false; $('#msg').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
       }
-      visited.add(cur.planned_route_stop_id);
-      const left = stops.filter((s) => !visited.has(s.planned_route_stop_id) && !skipped.has(s.planned_route_stop_id)).length;
-      if (left) await mascot('done', 'Visit saved!', `${esc(p.place_name)} is logged. ${visited.size} of ${stops.length} visited.`);
+      if (nw) { nw.done = true; saveExtra(); } else visited.add(cur.planned_route_stop_id);
+      const left = all.filter((x) => !isDone(x)).length;
+      if (left) await mascot('done', 'Visit saved!', `${esc(p.place_name)} is logged. ${nVisited()} of ${all.length} visited.`);
       window.scrollTo(0, 0);
       go('visit');
     };
 
-    async function finish(id, nVisited, n) {
-      try { await API.endRoute({ p_planned_route_id: id, p_ended_early: nVisited < n }); } catch (e) { toast(plain(e), 4000); return; }
-      store.del('route'); store.del('skipped');
-      await routeDone(nVisited);
+    async function finish(nDone, n) {
+      if (!local) try { await API.endRoute({ p_planned_route_id: routeId, p_ended_early: nDone < n }); } catch (e) { toast(plain(e), 4000); return; }
+      store.del('route'); store.del('skipped'); store.del('newstops');
+      await routeDone(nDone);
     }
   },
   // ---------- Picking a place to log ----------
@@ -1196,6 +1297,7 @@ const SCREENS = {
     const opened = new Set();                             // headers the volunteer opened on this screen
     const hidden = new Set(store.get('hiddenGroups', []));  // groups hidden with the chips, remembered on this phone
     const tagsFor = (p) => {
+      if (p.is_new) return '<span class="pill new">New, not on our list yet</span>';
       const t = [];
       if (p.needs_check) t.push('<span class="pill new">New, not checked yet</span>');
       if (p.last_visit_on) t.push(`<span class="pill ${daysAgo(p.last_visit_on).match(/^(today|yesterday|[1-6] days)/) ? 'recent' : ''}">Visited ${daysAgo(p.last_visit_on)}</span>`);
@@ -1204,21 +1306,34 @@ const SCREENS = {
       if (p.last_message_on) t.push(`<span class="pill">Messaged ${daysAgo(p.last_message_on)}</span>`);
       return t.join('');
     };
-    let rows = [];
+    let rows = [], loadSeq = 0;
     async function load(search = null) {
       if (!$('#list')) return;   // the volunteer already left this screen
+      const mine = ++loadSeq;
       if ($('#due')) $('#due').hidden = !!search;   // matches go to the top while searching
       if (search) $('#where').textContent = 'Places on the list with that name.';
-      else if (here) $('#where').textContent = `Places within a mile of ${nearLabel ? nearLabel : 'you'}. Tap a kind of place to open it, or tap a chip to hide it.`;
+      else if (here) $('#where').textContent = `Places within a mile of ${nearLabel ? nearLabel : 'you'}. Places marked New are not on our list yet; they come from OpenStreetMap. Tap a kind of place to open it, or tap a chip to hide it.`;
       else $('#where').textContent = 'Your location is not available, so every place is listed. To see places near somewhere, type it in Places near and tap Find. Tap a kind of place to open it, or tap a chip to hide it.';
       $('#list').innerHTML = '<div class="loading">Searching…</div>';
       try {
         // With no location and no search, every place is listed by kind.
         rows = !search && !here ? await API.allPlaces()
           : await API.placesNearby({ p_lat: here && here.lat, p_lng: here && here.lng, p_search: search, p_max_miles: 1, p_limit: 100 });
-      } catch (e) { if ($('#list')) $('#list').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
-      if (!$('#list')) return;
+      } catch (e) { if ($('#list') && mine === loadSeq) $('#list').innerHTML = `<div class="err">${esc(plain(e))}</div>`; return; }
+      if (!$('#list') || mine !== loadSeq) return;
       lastSearch = search;
+      render();
+      if (here) addNew(mine, search);
+    }
+    // Mixes in places within a mile that are not on our list yet. While searching, only the ones whose names match.
+    async function addNew(mine, search) {
+      let fresh;
+      try { fresh = await newPlacesNear(here.lat, here.lng, 1); }
+      catch (e) { if (mine === loadSeq && $('#where')) $('#where').textContent += ' Places that are not on our list yet could not be loaded right now.'; return; }
+      if (mine !== loadSeq || !$('#list')) return;
+      if (search) { const q = OSM.norm(search); fresh = fresh.filter((c) => OSM.norm(c.place_name).includes(q)); }
+      if (!fresh.length) return;
+      rows = rows.concat(fresh).sort((a, b) => (a.miles ?? 1e9) - (b.miles ?? 1e9));
       render();
     }
     const rowHTML = (p, i) => `<button class="placerow" data-i="${i}">
@@ -1425,11 +1540,13 @@ const SCREENS = {
     if (!p) return go('start');
     const LK = await lookups();
     // The place's current phone, email, website, and contact form, in case someone added one.
-    try { Object.assign(p, await API.placeContact(p.place_id)); } catch (e) { /* the form still works with what we have */ }
+    if (!p.is_new) try { Object.assign(p, await API.placeContact(p.place_id)); } catch (e) { /* the form still works with what we have */ }
     const head = `<div><div style="font-size: 20px; font-weight: 600">${esc(p.place_name)}</div>
       <div class="hint">${esc([p.street_address, p.city].filter(Boolean).join(', ') || 'No address yet')}${p.place_type_name ? ' · ' + esc(p.place_type_name) : ''}</div>
       ${CTX.mode === 'call' ? `<div id="phonearea">${phoneHTML(p)}</div>` : ''}
-      ${p.needs_check ? '<div class="small" style="margin-top: 6px">New place, not checked yet.</div>' : ''}</div><div id="placesteps"></div>`;
+      ${p.needs_check ? '<div class="small" style="margin-top: 6px">New place, not checked yet.</div>' : ''}
+      ${p.is_new ? `<div class="tag note">New, not on our list yet. It joins our list when you save this ${m.noun}.</div>
+        <button type="button" class="linkbtn" id="gone">Closed, or not a real place</button>` : ''}</div><div id="placesteps"></div>`;
     let fields;
     if (CTX.mode === 'visit') fields = visitFieldsHTML(LK);
     else if (CTX.mode === 'call') fields = `${micHTML('how the call went')}${contactHTML(LK)}${answerFieldsHTML()}${commitsSectionHTML(LK)}
@@ -1443,7 +1560,9 @@ const SCREENS = {
     if ($('#phonearea')) wirePhone(p);
     wireContactCard(p);
     if (CTX.mode !== 'visit') { singleChoice($('#nstype')); wireWarmth(); }
-    loadPlaceSteps(p.place_id, m.noun);
+    if (!p.is_new) loadPlaceSteps(p.place_id, m.noun);
+    // A new place that is closed or not real is dropped, and stays out of lists and routes on this phone.
+    if ($('#gone')) $('#gone').onclick = () => { markGone(p.osm_key); toast(`${p.place_name} was dropped.`); CTX.place = null; go('pick'); };
     let collect;
     if (CTX.mode === 'visit') collect = wireVisitFields();
     else {
@@ -1478,6 +1597,7 @@ const SCREENS = {
       if (picks.error) { $('#msg').innerHTML = `<div class="err">${esc(picks.error)}</div>`; $(picks.focus).scrollIntoView({ block: 'center' }); return; }
       $('#save').disabled = true; $('#msg').innerHTML = '';
       try {
+        if (p.is_new) await addNewPlace(p);   // a new place joins our list only now, as the contact is logged
         const replied = CTX.mode !== 'message' || a.p_received_reply;
         const contact = replied ? await saveContact(p.place_id) : null;
         const args = { p_place_id: p.place_id, p_person_id_contact: contact, ...a };
