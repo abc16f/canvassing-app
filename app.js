@@ -1686,10 +1686,12 @@ const SCREENS = {
       <div id="qlist"></div>
       <div class="qbar card">
         <div class="label" id="qpicked">0 places picked</div>
-        <div class="chips" id="qhow">${['Call', 'Visit', 'Message'].map((t, i) => chip(t, i === 0, `data-v="${t}"`)).join('')}${chip('Any way', false, 'data-v="Any"')}</div>
-        <div style="display: flex; align-items: center; gap: 8px"><span class="small" style="white-space: nowrap">Due date</span><input id="qdue" class="field" type="date" style="flex: 1; min-width: 0"></div>
-        <div class="small">Optional. Blank means due today.</div>
-        <input id="qnote" class="field" placeholder="Note for volunteers (optional), such as Ask about the poster" autocomplete="off">
+        <details id="qdetails"><summary class="small">How, when, and a note for volunteers</summary>
+          <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 8px">
+          <div class="chips" id="qhow">${['Call', 'Visit', 'Message'].map((t, i) => chip(t, i === 0, `data-v="${t}"`)).join('')}${chip('Any way', false, 'data-v="Any"')}</div>
+          <div style="display: flex; align-items: center; gap: 8px"><span class="small" style="white-space: nowrap">Due date</span><input id="qdue" class="field" type="date" style="flex: 1; min-width: 0"></div>
+          <div class="small">Optional. Blank means due today.</div>
+          <input id="qnote" class="field" placeholder="Note for volunteers (optional), such as Ask about the poster" autocomplete="off"></div></details>
         <button class="btn" id="qadd" disabled>Add to the queue</button>
         <div id="qmsg"></div></div></div>`;
     singleChoice($('#qhow'));
@@ -1733,6 +1735,8 @@ const SCREENS = {
       if ($('#qshow')) $('#qshow').onclick = () => { show += 50; draw(false); };
       $('#qpicked').textContent = `${chosen.size} ${chosen.size === 1 ? 'place' : 'places'} picked`;
       $('#qadd').disabled = !chosen.size;
+      // The panel only stays pinned to the bottom of the screen once something is picked.
+      $('.qbar').classList.toggle('pinned', chosen.size > 0);
       if (window.L) {
         if (!map) { map = window.L.map('qmap'); window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map); }
         if (layer) layer.remove();

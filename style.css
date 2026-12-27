@@ -254,7 +254,9 @@ details.grp .placerow:last-child { border-bottom: none; }
 /* Organizer queue page. */
 .qfilters { display: flex; flex-direction: column; gap: 12px; }
 .qrow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.qbar { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 8px; z-index: 500; box-shadow: 0 -4px 12px rgba(0,0,0,0.08); }
+.qbar { display: flex; flex-direction: column; gap: 8px; background: #FFFFFF; }
+.qbar.pinned { position: sticky; bottom: 0; z-index: 500; box-shadow: 0 -4px 12px rgba(0,0,0,0.08); }
+.qbar summary { cursor: pointer; color: var(--acc); }
 .pill.done { background: #E3F1E6; color: #1E6B34; white-space: nowrap; }
 
 /* Places that said maybe to a visit: amber, so canvassers know it is not a firm yes. */
