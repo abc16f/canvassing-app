@@ -1011,7 +1011,8 @@ const SCREENS = {
       if (s.said_yes_on) h += `<div class="tag ${s.said_yes_to_a_visit ? (ageDays(s.said_yes_on) <= 30 ? 'yes' : 'old') : 'old'}">Said yes ${fmtDay(s.said_yes_on)}${s.best_times && !(s.flag || '').startsWith('Best times') ? ' · ' + esc(s.best_times) : ''}</div>`;
       // "Not called yet" only matters for places that are usually better to call first.
       const walkinGroup = walkin.some((g) => g.place_group_name === s.place_group_name);
-      if (s.flag && !(walkinGroup && s.flag.startsWith('Not called yet'))) h += `<div class="tag flag">${esc(s.flag)}</div>`;
+      // The database's own "Said maybe on …" note is left out; the Said maybe tag below says the same.
+      if (s.flag && !s.flag.startsWith('Said maybe') && !(walkinGroup && s.flag.startsWith('Not called yet'))) h += `<div class="tag flag">${esc(s.flag)}</div>`;
       if (s.said_maybe_on) h += `<div class="tag maybe">Said maybe ${fmtDay(s.said_maybe_on)}</div>`;
       if (s.visit_time_notes) h += `<div class="tag note">${esc(s.visit_time_notes)}</div>`;
       return h;
@@ -1228,7 +1229,7 @@ const SCREENS = {
         <div class="hint">${esc([p.street_address, p.city].filter(Boolean).join(', ') || 'No address yet')}${t.place_type_name ? ' · ' + esc(t.place_type_name) : ''} · ${walk ? 'Walk-in' : 'Usually better to call first'}</div>
         ${nw ? '<div class="tag note">New, not on our list yet. It joins our list when you save this visit.</div>' : ''}
         ${cur && cur.must_visit ? '<div class="small" style="font-weight: 600; color: #7A5200">&#9733; Must visit</div>' : ''}
-        ${info.flag ? `<div class="tag flag">${esc(info.flag)}</div>` : ''}${info.best_times && !(info.flag || '').startsWith('Best times') ? `<div class="tag yes">Best times: ${esc(info.best_times)}</div>` : ''}
+        ${info.flag && !info.flag.startsWith('Said maybe') ? `<div class="tag flag">${esc(info.flag)}</div>` : ''}${info.best_times && !(info.flag || '').startsWith('Best times') ? `<div class="tag yes">Best times: ${esc(info.best_times)}</div>` : ''}
         ${info.said_maybe_on ? `<div class="maybebox">They said <b>maybe</b> to a visit on ${new Date(info.said_maybe_on + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}. Keep it short and friendly, and ask if now is a good time.</div>` : ''}
         ${info.visit_time_notes ? `<div class="tag note">${esc(info.visit_time_notes)}</div>` : ''}</div>
       <div id="placesteps"></div>
